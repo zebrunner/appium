@@ -1,6 +1,8 @@
 # check=skip=SecretsUsedInArgOrEnv
 # STF_AUTH_TOKEN is declared empty as documentation of the supported env vars; the real value is passed at runtime
-FROM appium/appium:v3.1.1-p0 AS base
+# The base image by its tag and its digest (the tag documents the release, the digest pins its content); a new release
+# needs the patch of files/patch ported and the npm lockfiles written again (scripts/npm-locks.sh)
+FROM appium/appium:v3.1.1-p0@sha256:0effd2bd4f29e9a6d1347c7b70051eb576722d282f2f9dde4bb2f0fa7daf3503 AS base
 
 # The base image is linux/amd64 only (Android platform-tools, OpenJDK path): another platform would build
 # an image with amd64 binaries, so the build stops
@@ -56,25 +58,43 @@ RUN appium_dir="$(dirname "$(readlink -f "$(command -v appium)")")" && \
       exit 1; \
     fi
 
+# The dir of the Playwright driver of the image (README.md#playwright), a local devDependency of APPIUM_HOME
+ARG PLAYWRIGHT_DIR=/opt/playwright
+RUN mkdir -p ${PLAYWRIGHT_DIR}/driver && \
+    chown -R androidusr:androidusr ${PLAYWRIGHT_DIR}
+
 USER androidusr
 
-# Check and install drivers; the npm cache of the install is not kept in the layer (~60 MB)
-RUN appium driver list && \
-    appium plugin list && \
-    appium driver install uiautomator2@6.7.15 && \
-    appium driver install xcuitest@10.18.2 && \
-    npm cache clean --force && \
-    rm -rf /home/androidusr/.cache/node-gyp
+COPY --chown=androidusr:androidusr files/playwright/package.json files/playwright/package-lock.json ${PLAYWRIGHT_DIR}/driver/
 
-# appium-ios-remotexpc, the optional dependency of the XCUITest driver for the devices of iOS 18 and newer (the crash
-# reports, AFC, ...): the driver install leaves it out and the driver fails to create its clients. The driver loads it
-# with import(), which finds the global modules of /usr/lib/node_modules, where the npm of the driver installs do not
-# prune it; pinned, without install scripts (its tun/tap module has prebuilt binaries)
-USER root
-RUN npm install --global --ignore-scripts --no-audit --no-fund --loglevel=error appium-ios-remotexpc@0.45.2 && \
+# The drivers and the modules of APPIUM_HOME exactly as files/npm/appium has them (scripts/npm-locks.sh writes its
+# lockfile): its package.json is the one of Appium of the base image (a base image of another Appium stops the build)
+# with the drivers as devDependencies, and npm ci checks every package against the integrity of the lockfile. No
+# install scripts run: sharp and the tun/tap module of appium-ios-remotexpc have prebuilt binaries, the postinstall of
+# Appium installs the extensions of an npm option not given. No peer dependencies: the peer of the extensions is the
+# Appium of APPIUM_HOME, linked into them as `appium driver install` does. npm ci also installs the modules of the
+# npm-shrinkwrap.json of a driver the lockfile leaves out (its copy of Appium, the optional appium-ios-remotexpc of the
+# XCUITest driver), files/npm/exact-tree.js removes them. appium-ios-remotexpc of the devDependencies is the module of
+# the XCUITest driver for the devices of iOS 18 and newer (the crash reports, AFC, ...), the driver finds it in
+# APPIUM_HOME. The npm cache of the install is not kept in the layer.
+RUN --mount=type=bind,source=files/npm,target=/tmp/npm \
+    node -e "const fs = require('node:fs'); \
+      const base = JSON.parse(fs.readFileSync(process.env.APPIUM_HOME + '/package.json', 'utf8')); \
+      const {devDependencies, ...pkg} = JSON.parse(fs.readFileSync('/tmp/npm/appium/package.json', 'utf8')); \
+      if (JSON.stringify(pkg) !== JSON.stringify(base)) { \
+        console.error('[error] files/npm/appium/package.json is not the one of Appium ' + base.version + \
+          ' of the base image: run scripts/npm-locks.sh'); \
+        process.exit(1); \
+      }" && \
+    cp /tmp/npm/appium/package.json /tmp/npm/appium/package-lock.json ${APPIUM_HOME}/ && \
+    npm ci --prefix ${APPIUM_HOME} --ignore-scripts --legacy-peer-deps --no-audit --no-fund --update-notifier=false \
+        --loglevel=error && \
+    node /tmp/npm/exact-tree.js ${APPIUM_HOME} && \
+    for extension in appium-uiautomator2-driver appium-xcuitest-driver; do \
+      ln -s ${APPIUM_HOME} ${APPIUM_HOME}/node_modules/${extension}/node_modules/appium; \
+    done && \
     npm cache clean --force
-USER androidusr
-# the driver loads it as it does in a session
+# the XCUITest driver loads appium-ios-remotexpc as it does in a session
 RUN node -e "require(process.env.APPIUM_HOME + '/node_modules/appium-xcuitest-driver/build/lib/device/remotexpc-utils.js') \
         .getRemoteXPCServices().then((s) => { if (typeof s.startCrashReportsService !== 'function') process.exit(1); })"
 
@@ -175,7 +195,6 @@ USER root
 # a dir of androidusr, /var/run is root only; xcrun of the simulators mirrors the app paths of the macOS host in /Users
 # and /Library/Developer/CoreSimulator
 ARG ENTRYPOINT_DIR=/opt/entrypoint
-ARG PLAYWRIGHT_DIR=/opt/playwright
 RUN mkdir -p ${APPIUM_APPS_DIR} ${APPIUM_CONFIG_DIR} ${LOG_DIR} /tmp/usbmuxd ${ENTRYPOINT_DIR} /Users /Library/Developer/CoreSimulator ${PLAYWRIGHT_DIR} && \
     chown -R androidusr:androidusr ${APPIUM_APPS_DIR} ${APPIUM_CONFIG_DIR} ${LOG_DIR} /tmp/usbmuxd ${ENTRYPOINT_DIR} /Users /Library/Developer/CoreSimulator ${PLAYWRIGHT_DIR} && \
     ln -s /tmp/usbmuxd/usbmuxd /var/run/usbmuxd && \
@@ -183,24 +202,25 @@ RUN mkdir -p ${APPIUM_APPS_DIR} ${APPIUM_CONFIG_DIR} ${LOG_DIR} /tmp/usbmuxd ${E
 
 USER androidusr
 
-# The 'Playwright' automation of the Android devices (README.md#playwright): the driver with its modules (not the peer
-# Appium: it uses the one of APPIUM_HOME), linked into APPIUM_HOME, and the APKs of the Playwright driver of the device
-# in PLAYWRIGHT_BROWSERS_PATH; the other Playwright versions of PLAYWRIGHT_VERSIONS (the stable releases up to the
-# bundled one) are installed on demand into PLAYWRIGHT_CACHE_DIR of the container, not into the shared storage
+# The 'Playwright' automation of the Android devices (README.md#playwright): the driver (linked into APPIUM_HOME) with
+# the modules of its lockfile (files/playwright, as the drivers above; not the peer Appium: the one of APPIUM_HOME is
+# linked into it) and the APKs of the Playwright driver of the device in PLAYWRIGHT_BROWSERS_PATH; the other Playwright
+# versions of PLAYWRIGHT_VERSIONS (the stable releases up to the bundled one) are installed on demand into
+# PLAYWRIGHT_CACHE_DIR of the container, not into the shared storage
 ENV PLAYWRIGHT_BROWSERS_PATH=${PLAYWRIGHT_DIR}/browsers \
     PLAYWRIGHT_CACHE_DIR=${PLAYWRIGHT_DIR}/cache \
     PLAYWRIGHT_VERSIONS=">=1.40.0 <1.66.0"
-COPY --chown=androidusr:androidusr files/playwright/package.json ${PLAYWRIGHT_DIR}/driver/
-# the versions are pinned in its package.json, hadolint takes the --prefix value for an unpinned package
-# hadolint ignore=DL3016
-RUN npm install --prefix ${PLAYWRIGHT_DIR}/driver --omit=peer --omit=dev --no-package-lock --no-audit --no-fund && \
+RUN --mount=type=bind,source=files/npm/exact-tree.js,target=/tmp/exact-tree.js \
+    npm ci --prefix ${PLAYWRIGHT_DIR}/driver --omit=dev --ignore-scripts --legacy-peer-deps --no-audit --no-fund \
+        --update-notifier=false --loglevel=error && \
+    node /tmp/exact-tree.js ${PLAYWRIGHT_DIR}/driver && \
+    ln -s ${APPIUM_HOME} ${PLAYWRIGHT_DIR}/driver/node_modules/appium && \
     node ${PLAYWRIGHT_DIR}/driver/node_modules/playwright-core/cli.js install android && \
     npm cache clean --force
 COPY --chown=androidusr:androidusr files/playwright/lib/ ${PLAYWRIGHT_DIR}/driver/lib/
-# a local driver is linked by npm, which links it globally first: into a prefix of androidusr, not the one of root
-RUN mkdir -p ${PLAYWRIGHT_DIR}/npm/lib/node_modules && \
-    npm_config_prefix=${PLAYWRIGHT_DIR}/npm appium driver install --source=local ${PLAYWRIGHT_DIR}/driver && \
-    npm cache clean --force
+# the drivers Appium finds in APPIUM_HOME, the Playwright one through its link
+RUN appium driver list && \
+    appium plugin list
 
 # Video recorder script, device modules & Zebrunner MCloud node config generator
 COPY --chown=androidusr:androidusr \
@@ -257,28 +277,25 @@ ARG EXTRA_MODULE_DIR=/opt/appium-extra
 ENV APPIUM_PLUGINS=images \
     NODE_PATH=${EXTRA_MODULE_DIR}/node_modules:${APPIUM_HOME}/node_modules
 
-# Install plugin, without its npm cache
-RUN appium plugin install images@4.1.0 && \
-    npm cache clean --force
-
 USER root
-
-# Install sharp in separate folder
-# sharp is pinned; hadolint takes the --prefix value for an unpinned package
-# hadolint ignore=DL3016
 RUN mkdir -p ${EXTRA_MODULE_DIR} && \
-    chown -R androidusr:androidusr ${EXTRA_MODULE_DIR} && \
-    npm install \
-        --foreground-scripts \
-        --loglevel verbose \
-        --prefix ${EXTRA_MODULE_DIR} \
-        --no-save \
-        --package-lock=false \
-        --include=optional \
-        sharp@0.34.5 && \
-    npm cache clean --force
-
+    chown -R androidusr:androidusr ${EXTRA_MODULE_DIR}
 USER androidusr
+
+# The images plugin and sharp in EXTRA_MODULE_DIR exactly as files/npm/images has them (as the drivers of APPIUM_HOME:
+# npm ci of the lockfile without install scripts, sharp has prebuilt binaries); the plugin is linked into APPIUM_HOME
+# and the Appium of APPIUM_HOME into EXTRA_MODULE_DIR as its peer. Appium finds the plugin when it reads APPIUM_HOME
+# again: its record of the extensions of the appium stage is removed.
+COPY --chown=androidusr:androidusr files/npm/images/package.json files/npm/images/package-lock.json ${EXTRA_MODULE_DIR}/
+RUN --mount=type=bind,source=files/npm/exact-tree.js,target=/tmp/exact-tree.js \
+    npm ci --prefix ${EXTRA_MODULE_DIR} --ignore-scripts --legacy-peer-deps --no-audit --no-fund \
+        --update-notifier=false --loglevel=error && \
+    node /tmp/exact-tree.js ${EXTRA_MODULE_DIR} && \
+    ln -s ${APPIUM_HOME} ${EXTRA_MODULE_DIR}/node_modules/appium && \
+    ln -s ${EXTRA_MODULE_DIR}/node_modules/@appium/images-plugin ${APPIUM_HOME}/node_modules/@appium/images-plugin && \
+    rm ${APPIUM_HOME}/node_modules/.cache/appium/extensions.yaml && \
+    appium plugin list && \
+    npm cache clean --force
 
 # Check build
 RUN node -p "process.env.NODE_PATH" && \

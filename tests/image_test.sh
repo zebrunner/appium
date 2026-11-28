@@ -33,21 +33,47 @@ pass "image builds"
 check "Appium runs as androidusr" "androidusr" "$(in_image 'id -un')"
 check "androidusr gets no root: no sudo, no sudo group" "none:no" \
   "$(in_image 'command -v sudo || echo none'):$(in_image 'id -Gn | grep -qw sudo && echo yes || echo no')"
-# the versions of the Dockerfile are installed
+# the versions of the Dockerfile and of the npm manifests (files/npm, files/playwright) are installed
 appium_version="$(dockerfile_value 'FROM appium\/appium:v([0-9.]+)-[^ ]* AS base')"
 check "Appium ${appium_version} of the base image" "$appium_version" "$(in_image 'appium --version 2> /dev/null')"
+# npm_version <manifest> <module>: the version of the module in files/npm/<manifest>/package.json
+npm_version() {
+  jq -r --arg m "$2" '.devDependencies[$m] // .dependencies[$m]' "files/npm/$1/package.json"
+}
 drivers="$(in_image 'appium driver list --installed --json 2> /dev/null')"
-for driver in uiautomator2 xcuitest; do
-  version="$(dockerfile_value "appium driver install ${driver}@([0-9.]+)")"
-  check "${driver} driver ${version}" "$version" \
-    "$(printf '%s' "$drivers" | python3 -c "import json,sys; print(json.load(sys.stdin)['${driver}']['version'])" 2>&1)"
+for driver in uiautomator2:appium-uiautomator2-driver xcuitest:appium-xcuitest-driver; do
+  version="$(npm_version appium "${driver#*:}")"
+  check "${driver%%:*} driver ${version}" "$version" \
+    "$(printf '%s' "$drivers" | python3 -c "import json,sys; print(json.load(sys.stdin)['${driver%%:*}']['version'])" 2>&1)"
 done
-# the optional dependency of the XCUITest driver for iOS 18+, loaded by the driver as in a session
-remotexpc="$(dockerfile_value 'appium-ios-remotexpc@([0-9.]+)')"
+playwright_path="$(printf '%s' "$drivers" | python3 -c "import json,sys; print(json.load(sys.stdin)['playwright']['installPath'])" 2>&1)"
+check "the Playwright driver is linked into APPIUM_HOME" \
+  "/usr/lib/node_modules/appium/node_modules/appium-mcloud-playwright-driver /opt/playwright/driver" \
+  "${playwright_path} $(in_image 'readlink -f "$APPIUM_HOME/node_modules/appium-mcloud-playwright-driver"')"
+# the module of the XCUITest driver for iOS 18+ in APPIUM_HOME, loaded by the driver as in a session
+remotexpc="$(npm_version appium appium-ios-remotexpc)"
 check "appium-ios-remotexpc ${remotexpc} is installed" "$remotexpc" \
-  "$(in_image 'jq -r .version "$(npm root -g)/appium-ios-remotexpc/package.json"')"
+  "$(in_image 'jq -r .version "$APPIUM_HOME/node_modules/appium-ios-remotexpc/package.json"')"
 check "the XCUITest driver loads appium-ios-remotexpc" "function" \
   "$(in_image 'cd "$APPIUM_HOME/node_modules/appium-xcuitest-driver" && node -e "require(\"./build/lib/device/remotexpc-utils.js\").getRemoteXPCServices().then((s) => console.log(typeof s.startCrashReportsService), (e) => console.log(e.message))"')"
+# S6: the modules are the ones of the lockfiles (files/npm/exact-tree.js in the build), the extensions use the patched
+# Appium of APPIUM_HOME as their peer
+check "the modules of APPIUM_HOME are the ones of files/npm/appium/package-lock.json" "$(jq -r '.packages | to_entries[] |
+  select(.key | startswith("node_modules/")) | select(.value.optional != true and .value.devOptional != true) |
+  "\(.key) \(.value.version // "link")"' files/npm/appium/package-lock.json | sort)" \
+  "$(in_image 'cd "$APPIUM_HOME" && node -e "
+    const lock = require(\"./package-lock.json\");
+    for (const [p, e] of Object.entries(lock.packages)) {
+      if (!p.startsWith(\"node_modules/\") || e.optional || e.devOptional) continue;
+      let v = \"missing\";
+      try { v = e.link ? \"link\" : require(\"./\" + p + \"/package.json\").version; } catch {}
+      console.log(p + \" \" + v);
+    }" | sort')"
+check "the extensions link the Appium of APPIUM_HOME" "/usr/lib/node_modules/appium /usr/lib/node_modules/appium /usr/lib/node_modules/appium" \
+  "$(in_image 'for e in "$APPIUM_HOME"/node_modules/appium-uiautomator2-driver "$APPIUM_HOME"/node_modules/appium-xcuitest-driver /opt/playwright/driver; do
+    readlink "$e/node_modules/appium"; done | xargs')"
+check "no other copy of Appium is installed" "" \
+  "$(in_image 'find "$APPIUM_HOME/node_modules" /opt/playwright/driver/node_modules -name appium -path "*/node_modules/appium" -not -type l 2> /dev/null')"
 check "the tools of the scripts are installed" "" \
   "$(in_image 'for t in adb curl ffmpeg ffprobe idevice_id inotifywait jq nc pgrep socat healthcheck; do command -v $t > /dev/null || echo "missing $t"; done')"
 
@@ -478,7 +504,7 @@ if [[ "${SKIP_PLUGIN_IMAGE:-false}" != "true" ]]; then
   section "appium-image stage"
   if docker build --progress=plain --platform "$PLATFORM" --provenance=false --tag "${IMAGE}-images" "$REPO" > "$WORK/docker-build-images.log" 2>&1; then
     pass "the appium-image stage builds (with the sharp check)"
-    images_version="$(dockerfile_value 'appium plugin install images@([0-9.]+)')"
+    images_version="$(npm_version images @appium/images-plugin)"
     check "the images plugin ${images_version} is installed" "$images_version" \
       "$(docker run --rm --platform "$PLATFORM" --entrypoint appium "${IMAGE}-images" plugin list --installed --json 2> /dev/null |
         python3 -c 'import json,sys; print(json.load(sys.stdin)["images"]["version"])' 2>&1)"

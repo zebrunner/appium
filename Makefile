@@ -35,7 +35,7 @@ PLATFORMS ?= linux/amd64
 # the image is a copy of its large base image
 PUSH_OUTPUT ?= --tag $(IMAGE_REPO):$(VERSION) --push
 
-.PHONY: help check lint test docker image patch e2e patch-sync patch-build build push
+.PHONY: help check lint test docker image patch e2e patch-sync patch-build npm-locks build push
 
 check: ## everything below, as CI runs it; every step runs, the failed ones fail the target
 	@status=0; for target in lint test docker; do $(MAKE) --no-print-directory $$target || status=1; done; exit $$status
@@ -63,6 +63,9 @@ patch-sync: ## the js files of the patch are the build of the patch diff (tests/
 
 patch-build: ## rebuilds the js files of the patch from the patch diff (scripts/build-patch.sh)
 	scripts/build-patch.sh
+
+npm-locks: ## writes the npm lockfiles of the image in its base image (scripts/npm-locks.sh)
+	scripts/npm-locks.sh
 
 build: ## the image IMAGE_REPO:VERSION for linux/amd64: make build VERSION=<tag> [TARGET=appium-image]
 	@[[ "$(TARGET)" =~ ^(appium|appium-image)$$ ]] || { echo "TARGET is appium or appium-image"; exit 1; }
