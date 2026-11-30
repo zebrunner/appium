@@ -108,6 +108,11 @@ ENV \
     # the STF API for the status of the device (NODE_REGISTRATION_TOKEN, or else the deprecated STF_AUTH_TOKEN)
     STF_API_URL="" \
     STF_AUTH_TOKEN="" \
+    # the TLS of the STF API: the pinned key of MCloud (mcloud-agent), else a verified certificate (the CAs of Node.js
+    # and the chain of MCloud); STF_TLS_INSECURE=true: no verification of the chain and the name for the STF API only
+    MCLOUD_TLS_PIN="" \
+    MCLOUD_CA_PEM="" \
+    STF_TLS_INSECURE=false \
     # the id of an external orchestrator of the device (e.g. on-demand emulators): the name of the recording artifacts
     ROUTER_UUID="" \
     # Appium settings
