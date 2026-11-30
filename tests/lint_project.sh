@@ -9,18 +9,22 @@ generated=(files/patch)
 # project_checks: the versions of the image in the README, the JavaScript of the tests and the Appium patch
 project_checks() {
   section "image contents"
-  # the versions of the Dockerfile are listed in the README (Image contents)
-  for pattern in 'FROM (appium\/appium:v[^ ]+) AS base' 'appium driver install uiautomator2@([0-9.]+)' \
-    'appium driver install xcuitest@([0-9.]+)' 'appium plugin install images@([0-9.]+)' 'sharp@([0-9.]+)'; do
-    version="$(sed -n -E "s/^.*${pattern}.*$/\1/p" Dockerfile | head -1)"
+  # the versions of the Dockerfile and of the npm manifests are listed in the README (Image contents)
+  versions=("$(sed -n -E 's/^FROM (appium\/appium:v[^ @]+)@sha256:[0-9a-f]{64} AS base$/\1/p' Dockerfile)")
+  for module in appium:appium-uiautomator2-driver appium:appium-xcuitest-driver appium:appium-ios-remotexpc \
+    images:@appium/images-plugin images:sharp; do
+    versions+=("$(jq -r --arg m "${module#*:}" '.devDependencies[$m] // .dependencies[$m] // empty' "files/npm/${module%%:*}/package.json")")
+  done
+  versions+=("$(jq -r '.dependencies["playwright-core"] // empty' files/playwright/package.json)")
+  for version in "${versions[@]}"; do
     if [[ -n "$version" ]] && grep -qF "$version" README.md; then
       pass "README lists ${version}"
     else
-      fail "README lists the Dockerfile version of '${pattern}'" "'${version}' is missing in README.md" "update the Image contents of README.md"
+      fail "README lists the versions of the Dockerfile and files/npm" "'${version}' is missing in README.md" "update the Image contents of README.md"
     fi
   done
   # the Appium version of the base image is the only one mentioned
-  base_image="$(sed -n -E 's/^FROM ([^ ]+) AS base$/\1/p' Dockerfile)"
+  base_image="$(sed -n -E 's/^FROM ([^ @]+)(@[^ ]+)? AS base$/\1/p' Dockerfile)"
   appium_version="$(sed -n -E 's/^FROM appium\/appium:v([0-9.]+)-[^ ]* AS base$/\1/p' Dockerfile)"
   docs=(README.md scripts/*.sh tests/*.sh tests/patch/*.mjs Makefile)
   check "README and the scripts mention only the base image ${base_image}" "" \
@@ -31,7 +35,8 @@ project_checks() {
     "$(grep -noE 'appium-[0-9]+_[0-9]+_[0-9]+\.diff' "${docs[@]}" | grep -vF "appium-${appium_version//./_}.diff")"
 
   section "javascript"
-  for script in files/util/mjpeg-relay.js tests/image_checks.js tests/fixtures/*.js tests/patch/*.mjs files/playwright/lib/*.js; do
+  for script in files/util/mjpeg-relay.js tests/image_checks.js tests/fixtures/*.js tests/patch/*.mjs files/playwright/lib/*.js \
+    files/npm/exact-tree.js; do
     run_check "node --check ${script}" node --check "$script"
   done
 

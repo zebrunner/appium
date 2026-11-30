@@ -21,7 +21,7 @@ Feel free to support the development with a [**donation**](https://www.paypal.co
 
 | Component | Version |
 | --- | --- |
-| Base image | `appium/appium:v3.1.1-p0` (Appium 3.1.1) |
+| Base image | `appium/appium:v3.1.1-p0` (Appium 3.1.1), pinned by its digest |
 | UiAutomator2 driver | 6.7.15 |
 | XCUITest driver | 10.18.2 |
 | appium-ios-remotexpc (XCUITest, iOS 18+) | 0.45.2 |
@@ -29,6 +29,16 @@ Feel free to support the development with a [**donation**](https://www.paypal.co
 | Playwright driver (`files/playwright`) | playwright-core 1.65.0, see [Playwright](#playwright) |
 
 The Appium base driver is patched for MCloud (`files/patch`): recording markers, the shared application storage, the device status endpoints and the STF device updates.
+
+The npm modules are installed from lockfiles, each package checked against the integrity of its lockfile entry (`npm ci`), without their install scripts (sharp and the tun/tap module of appium-ios-remotexpc have prebuilt binaries) and nothing else: the build removes the modules npm adds from the `npm-shrinkwrap.json` of a driver that the lockfile leaves out (`files/npm/exact-tree.js`) and stops on a module of another version.
+
+| Lockfile | Modules |
+| --- | --- |
+| `files/npm/appium` | `APPIUM_HOME`: the `package.json` of Appium of the base image with the drivers, appium-ios-remotexpc and the Playwright driver (a link) as `devDependencies` |
+| `files/playwright` | the Playwright driver |
+| `files/npm/images` | the images plugin and sharp of the `appium-image` stage (`/opt/appium-extra`, the plugin is linked into `APPIUM_HOME`) |
+
+A new version of a module is set in its `package.json`, then `make npm-locks` (`scripts/npm-locks.sh`, needs docker) writes the lockfiles in the base image: the modules of Appium of the base image keep their versions (the patch is built for them), the others get the newest versions their dependents allow. A new base image needs it too: the build stops when `files/npm/appium/package.json` is not the one of its Appium.
 
 ## Build
 
@@ -97,7 +107,7 @@ The container is configured with environment variables; the defaults are the val
 | `PATH`, `JAVA_HOME`, `ANDROID_HOME`, `TZ` | the ones of the base image | the platform-tools and build-tools of the Android SDK in `/opt/android`, Java 17 of `apksigner`, UTC; the other variables of the base image (versions, the paths of its build) are not kept |
 | `APPIUM_CLI` | | extra Appium arguments, e.g. `--session-override` |
 | `APPIUM_PLUGINS` | | the plugins to use (`--use-plugins`), `images` in the `appium-image` stage |
-| `NODE_PATH` | `appium-image` stage: `/opt/appium-extra/node_modules:${APPIUM_HOME}/node_modules` | where Node finds sharp (installed apart from Appium) for the images plugin |
+| `NODE_PATH` | `appium-image` stage: `/opt/appium-extra/node_modules:${APPIUM_HOME}/node_modules` | where Node finds sharp (installed apart from Appium, with the images plugin) |
 | `LOG_LEVEL` | `info` | the Appium log level |
 | `RELAXED_SECURITY` | | `true` enables all insecure features (`--relaxed-security`) for every session: `mobile: shell` (`adb_shell`), the Appium log of the earlier sessions of the device (`get_server_logs`), the emulator console, the screen streaming, the download of chromedriver; prefer `ADB_SHELL` and `CHROMEDRIVER_AUTODOWNLOAD` for the features the tests need |
 | `CHROMEDRIVER_AUTODOWNLOAD` | `true` | allows `*:chromedriver_autodownload` (mobile web on Android) |
@@ -303,9 +313,9 @@ The patch is kept twice: `files/patch/appium-<version>.diff` for the Appium sour
 | Target | What it checks | Needs |
 | --- | --- | --- |
 | `make lint` | yamllint, actionlint, hadolint, pymarkdown, shellcheck, shfmt, `node --check`, the patch files, the Dockerfile versions in this README and no other Appium version or patch diff mentioned, every env var of the Dockerfile documented, the text file checks of CONVENTIONS.md | Python 3; on macOS `brew install hadolint` |
-| `make test` | `make build` and `make push` with a docker stub, the configuration check and the config generators `files/config/zbr-*.sh`, `files/util/debug.sh`, `files/util/logger.sh`, the recording module `files/module/recording.sh` (the end of a session with another one active, the share of a recording once and its logs before its video, the STF broadcast lock, the watchdog) and the iOS MJPEG relay `files/util/mjpeg-relay.js` (the repeated last frame, the reconnect, the screenshot as the first frame) | bash, Python 3, jq, Node.js |
+| `make test` | `make build` and `make push` with a docker stub, the npm lockfiles (the integrity and the registry of every module, exact versions, the known install scripts), the npm installs of the Dockerfile and `files/npm/exact-tree.js`, the configuration check and the config generators `files/config/zbr-*.sh`, `files/util/debug.sh`, `files/util/logger.sh`, the recording module `files/module/recording.sh` (the end of a session with another one active, the share of a recording once and its logs before its video, the STF broadcast lock, the watchdog) and the iOS MJPEG relay `files/util/mjpeg-relay.js` (the repeated last frame, the reconnect, the screenshot as the first frame) | bash, Python 3, jq, Node.js |
 | `make docker` | the docker tests below: `make image`, `make patch`, `make e2e` and `make patch-sync` | Docker |
-| `make image` | the image build and contents, the assumptions on the base image that a new release may break (where Appium is, the entrypoint as PID 1, the user, the Node of the patch build, the base driver version and files the patch replaces, the drivers and plugins using the patched base driver and supporting the Appium version, the default capabilities known to the drivers, the insecure features and the minimum Android of the drivers), the Android and iOS modules and the healthcheck with a fake adb and WDA, Appium startup with the env vars of the image and of mcloud-agent, `RECORD_ARTIFACTS=false`, an invalid configuration (exit `0`), shutdown (also during the startup), the `appium-image` stage with its plugin | Docker |
+| `make image` | the image build and contents, the assumptions on the base image that a new release may break (where Appium is, the entrypoint as PID 1, the user, the Node of the patch build, the base driver version and files the patch replaces, the modules of the lockfile installed, the drivers and plugins using the patched base driver and supporting the Appium version, the default capabilities known to the drivers, the insecure features and the minimum Android of the drivers), the Android and iOS modules and the healthcheck with a fake adb and WDA, Appium startup with the env vars of the image and of mcloud-agent, `RECORD_ARTIFACTS=false`, an invalid configuration (exit `0`), shutdown (also during the startup), the `appium-image` stage with its plugin | Docker |
 | `make patch` | the Appium patch inside the image with `node --test` (`tests/patch/*.test.mjs`): recording markers, `/status-wda`, `/status-adb`, STF device updates and the TLS of the STF API (the pinned key, the verified certificate), the shared app storage, the grid registration of a slow hub and the logged reasons of a refused one | Docker |
 | `make e2e` | iOS (also wireless) and Android containers with the mcloud-agent settings and a fake device (`tests/fixtures/fake-device.js`): startup, health, usbmuxd and adb forwarding, video recording and the shared artifacts of sessions (back-to-back and overlapping ones, a static screen of WDA, the screenshot as the first frame, the watchdog), `docker stop`, the exit code 101 of mcloud-grid (the recording of an active session is shared) | Docker |
 | `make patch-sync` | the js files of the patch are the build of the patch diff (Appium sources of the base image version, built in `node:22`) | Docker |

@@ -10,7 +10,7 @@ const {PlaywrightBridge} = require('./bridge');
 const {PlaywrightVersions} = require('./versions');
 
 /**
- * The driver is linked into APPIUM_HOME (appium driver install --source=local): the modules of Appium (the patched
+ * The driver is linked into APPIUM_HOME (a local devDependency of files/npm/appium): the modules of Appium (the patched
  * base driver of the image) are resolved from there, not from the dir of the driver.
  */
 function appiumRequire(id) {
