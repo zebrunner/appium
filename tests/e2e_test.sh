@@ -252,6 +252,8 @@ if check_starts "$WIRELESS_IOS"; then
     "$(docker logs "$WIRELESS_IOS" 2>&1)"
   check_contains "the platform version is detected from WDA" '"appium:platformVersion": "17.4"' \
     "$(docker exec "$WIRELESS_IOS" cat /opt/config/defaultcapabilities.json)"
+  check "no mjpegServerPort default capability" "false" \
+    "$(docker exec "$WIRELESS_IOS" jq 'has("appium:mjpegServerPort")' /opt/config/defaultcapabilities.json)"
   docker exec "$WIRELESS_IOS" bash -c 'echo wda > /tmp/log/wda.log; touch /tmp/log/.recording-artifact-w1'
   sleep 6
   docker exec "$WIRELESS_IOS" rm -f /tmp/log/.recording-artifact-w1

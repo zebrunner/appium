@@ -60,8 +60,16 @@ if [[ "${PLATFORM_NAME}" == "ios" ]]; then
   if [[ "$(printf '%s' "$DEVICE_CONNECTION" | tr '[:upper:]' '[:lower:]')" == "ios-sim" ]]; then
     simulator=true
   fi
+  # a real device without usbmuxd (WIRELESS=true): no mjpegServerPort, XCUITest fails the session when it cannot
+  # forward the requested port to the device and it has no channel to it (no usbmuxd, no RemoteXPC tunnel); without
+  # the capability it only warns. The video reads the MJPEG server of WDA at WDA_HOST:MJPEG_PORT directly.
+  mjpegForward=true
+  if [[ "${WIRELESS:-false}" == "true" && "$simulator" == "false" ]]; then
+    mjpegForward=false
+  fi
   jq -n \
     --argjson simulator "$simulator" \
+    --argjson mjpegForward "$mjpegForward" \
     --arg platformName "$PLATFORM_NAME" \
     --arg platformVersion "$PLATFORM_VERSION" \
     --arg deviceName "$DEVICE_NAME" \
@@ -81,5 +89,6 @@ if [[ "${PLATFORM_NAME}" == "ios" ]]; then
       "appium:webDriverAgentUrl": $webDriverAgentUrl,
       "appium:simpleIsVisibleCheck": true,
       "appium:wdaLocalPort": $wdaLocalPort
-    } + (if $simulator then {"appium:isHeadless": true} else {} end)'
+    } + (if $simulator then {"appium:isHeadless": true} else {} end)
+    | if $mjpegForward then . else del(."appium:mjpegServerPort") end'
 fi
