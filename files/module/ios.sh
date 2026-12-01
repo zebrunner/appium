@@ -10,14 +10,22 @@ logger "INFO" "DEVICE_UDID: $DEVICE_UDID"
 #
 # WIRELESS=true marks a device without usbmuxd: a simulator of the macOS host or a device whose WebDriverAgent is
 # started by another tool (e.g. an Apple TV 4K over a network tunnel), the connector only relays WebDriverAgent there.
-# The socat below is skipped. The WebDriverAgent readiness check and the PLATFORM_VERSION / DEVICETYPE detection below
-# are HTTP against WDA_HOST/WDA_PORT and still run.
+# The socat below is skipped and USBMUXD_SOCKET_ADDRESS is unset: XCUITest would use the default connector:2222 of the
+# image and fail the session (getaddrinfo ENOTFOUND connector). The WebDriverAgent readiness check and the
+# PLATFORM_VERSION / DEVICETYPE detection below are HTTP against WDA_HOST/WDA_PORT and still run.
 #
 # Set by zebrunner/mcloud-agent for the simulator and proxy connections.
 USBMUXD_SOCKET=/tmp/usbmuxd/usbmuxd
 if [[ "${WIRELESS:-false}" == "true" ]]; then
+  unset USBMUXD_SOCKET_ADDRESS
   logger "INFO" "WIRELESS=true: skipping usbmuxd setup, this device has no usbmuxd."
   logger "INFO" "WebDriverAgent is expected at http://${WDA_HOST}:${WDA_PORT} (relayed by the connector)."
+  # a real device: Appium reaches it through WebDriverAgent only, the services of the device (install, uninstall,
+  # the list of the apps) need usbmuxd or a RemoteXPC tunnel; a simulator has them through xcrun of the host
+  if [[ "$(echo "${DEVICE_CONNECTION}" | tr '[:upper:]' '[:lower:]')" != "ios-sim" ]]; then
+    logger "WARN" "WIRELESS=true: no usbmuxd channel to the device, only WDA. Sessions with app, bundleId or fullReset" \
+      "fail; use a preinstalled app and start it with 'mobile: launchApp'."
+  fi
 elif [[ -z $USBMUXD_SOCKET_ADDRESS ]]; then
   logger "WARN" "USBMUXD_SOCKET_ADDRESS is not defined, /var/run/usbmuxd is not forwarded."
 else
