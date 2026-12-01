@@ -2,7 +2,7 @@
 # STF_AUTH_TOKEN is declared empty as documentation of the supported env vars; the real value is passed at runtime
 # The base image by its tag and its digest (the tag documents the release, the digest pins its content); a new release
 # needs the patch of files/patch ported and the npm lockfiles written again (scripts/npm-locks.sh)
-FROM appium/appium:v3.3.0-p0@sha256:DIGEST_OF_V3.3.0-P0 AS base
+FROM appium/appium:v3.3.0-p0@sha256:a01d1c31617ad447e253a84e5a3af0c9e07a7ccd97c2b92d4014b7f55670367b AS base
 
 # The base image is linux/amd64 only (Android platform-tools, OpenJDK path): another platform would build
 # an image with amd64 binaries, so the build stops
