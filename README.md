@@ -21,16 +21,16 @@ Feel free to support the development with a [**donation**](https://www.paypal.co
 
 | Component | Version |
 | --- | --- |
-| Base image | `appium/appium:v3.1.1-p0` (Appium 3.1.1), pinned by its digest |
-| UiAutomator2 driver | 6.7.15 |
-| XCUITest driver | 10.18.2 |
-| appium-ios-remotexpc (XCUITest, iOS 18+) | 0.45.2 |
-| images plugin, `appium-image` stage | 4.1.0 (with sharp 0.34.5) |
+| Base image | `appium/appium:v3.3.0-p0` (Appium 3.3.0), pinned by its digest |
+| UiAutomator2 driver | 8.7.3 |
+| XCUITest driver | 12.22.8 |
+| appium-ios-remotexpc (XCUITest, iOS 18+) | 5.28.6 |
+| images plugin, `appium-image` stage | 5.0.2 (with sharp 0.35.5) |
 | Playwright driver (`files/playwright`) | playwright-core 1.65.0, see [Playwright](#playwright) |
 
 The Appium base driver is patched for MCloud (`files/patch`): recording markers, the shared application storage, the device status endpoints and the STF device updates.
 
-The npm modules are installed from lockfiles, each package checked against the integrity of its lockfile entry (`npm ci`), without their install scripts (sharp and the tun/tap module of appium-ios-remotexpc have prebuilt binaries) and nothing else: the build removes the modules npm adds from the `npm-shrinkwrap.json` of a driver that the lockfile leaves out (`files/npm/exact-tree.js`) and stops on a module of another version.
+The npm modules are installed from lockfiles, each package checked against the integrity of its lockfile entry (`npm ci`), without their install scripts (sharp and the tun/tap module of appium-ios-remotexpc have prebuilt binaries, @appium/coresim of the XCUITest driver is for macOS only) and nothing else: the build removes the modules npm adds from the `npm-shrinkwrap.json` of a driver that the lockfile leaves out (`files/npm/exact-tree.js`) and stops on a module of another version.
 
 | Lockfile | Modules |
 | --- | --- |
@@ -104,7 +104,7 @@ The container is configured with environment variables; the defaults are the val
 | Variable | Default | Description |
 | --- | --- | --- |
 | `APPIUM_PORT` | `4723` | the port of Appium, the base path is `/wd/hub` |
-| `PATH`, `JAVA_HOME`, `ANDROID_HOME`, `TZ` | the ones of the base image | the platform-tools and build-tools of the Android SDK in `/opt/android`, Java 17 of `apksigner`, UTC; the other variables of the base image (versions, the paths of its build) are not kept |
+| `PATH`, `JAVA_HOME`, `ANDROID_HOME`, `TZ` | the ones of the base image | the platform-tools and build-tools of the Android SDK in `/opt/android`, Java 25 of `apksigner`, UTC; the other variables of the base image (versions, the paths of its build) are not kept |
 | `APPIUM_CLI` | | extra Appium arguments, e.g. `--session-override` |
 | `APPIUM_PLUGINS` | | the plugins to use (`--use-plugins`), `images` in the `appium-image` stage |
 | `NODE_PATH` | `appium-image` stage: `/opt/appium-extra/node_modules:${APPIUM_HOME}/node_modules` | where Node finds sharp (installed apart from Appium, with the images plugin) |
@@ -236,7 +236,7 @@ The `Playwright` automation runs [Playwright](https://playwright.dev/docs/api/cl
 | `MJPEG_PORT` | `8101` | the WDA MJPEG server, the video source |
 | `DEVICE_TIMEOUT` | `300` | s, how long the startup waits for WDA |
 | `USBMUXD_SOCKET_ADDRESS` | `connector:2222` | usbmuxd of the connector; the iOS tools use it directly, `/var/run/usbmuxd` is forwarded to it |
-| `WIRELESS` | `false` | `true` for a device without usbmuxd (a simulator, or WDA started by another tool and relayed by the connector): no usbmuxd forwarding, WDA is reached at `WDA_HOST:WDA_PORT` |
+| `WIRELESS` | `false` | `true` for a device without usbmuxd (a simulator, or WDA started by another tool and relayed by the connector): no usbmuxd forwarding and `USBMUXD_SOCKET_ADDRESS` is unset, WDA is reached at `WDA_HOST:WDA_PORT`. A real device gets no `mjpegServerPort` default capability (XCUITest cannot forward it, the video reads `WDA_HOST:MJPEG_PORT`), and Appium reaches it through WDA only: the `app`, `bundleId` and `fullReset` capabilities and the app commands of the device (`mobile: installApp`, `removeApp`, `isAppInstalled`) fail, the app is preinstalled and started with `mobile: launchApp` |
 | `DEVICE_CONNECTION` | empty | `ios-sim` for an iOS or tvOS simulator of the macOS host, see [Simulators](#simulators); `android-sim` for an Android emulator: a device of the `default` characteristics is a `Phone`, not a `TV` |
 | `HOST_SSH_USER` | empty | the user of the macOS host of the simulator |
 | `HOST_SSH_HOST`, `HOST_SSH_PORT` | `connector`, `22` | ssh of the macOS host, relayed by the connector |
@@ -264,7 +264,7 @@ A simulator runs on the macOS host, its connector boots it and starts WebDriverA
 - Android 8.0+ only (the minimum of the UiAutomator2 driver of the image, `MIN_ANDROID` of `files/module/android.sh`): older devices get a warning at startup and their sessions fail.
 - Chrome and the WebView contexts need Chrome and Android System WebView 87+ on the device: they are reached through the fixed DevTools port (`androidDevToolsPort`), which older chromedrivers reject with `unrecognized chrome option: androidDevToolsPort`. An older Chrome or WebView gets a warning at startup; update it on the device.
 - Appium runs as `androidusr`, not root, and gets no root: the image removes `sudo` and the sudo group of `androidusr` (a passwordless sudoer in the base image).
-- The base image is squashed into one layer without the files the image does not use: its own drivers (espresso, flutter, gecko, uiautomator2 6.1.1, about 410 MB) in `~/.appium` (Appium loads the drivers of `APPIUM_HOME`), the Android `cmdline-tools` (`sdkmanager`, `avdmanager`, `apkanalyzer`: the drivers use adb and the build-tools), the caches of npm and node-gyp, and the files its layers deleted or replaced: 2.41 GB -> 1.68 GB, a download of ~680 MB instead of ~1 GB. The squashed layer is built again by every release, so a device host downloads the whole image on an update.
+- The base image is squashed into one layer without the files the image does not use: its own drivers (espresso, flutter, gecko, uiautomator2 7.1.2) in `~/.appium` (Appium loads the drivers of `APPIUM_HOME`), the Android `cmdline-tools` (`sdkmanager`, `avdmanager`, `apkanalyzer`: the drivers use adb and the build-tools), the caches of npm and node-gyp, and the files its layers deleted or replaced: 2.41 GB -> 1.68 GB, a download of ~680 MB instead of ~1 GB. The squashed layer is built again by every release, so a device host downloads the whole image on an update.
 
 ## Troubleshooting
 
@@ -284,7 +284,7 @@ A registered node whose token STF rejects later (the node is revoked or joined a
 
 ## Patch local appium
 
-- Clone Zebrunner Appium and copy the patched files into Appium 3.1.1:
+- Clone Zebrunner Appium and copy the patched files into Appium 3.3.0:
 
   ```bash
   git clone https://github.com/zebrunner/appium.git
@@ -293,7 +293,7 @@ A registered node whose token STF rejects later (the node is revoked or joined a
   cp -R -v ./files/patch/node_modules ./files/patch/build "${APPIUM_HOME}/"
   ```
 
-  `files/patch/appium-3_1_1.diff` is the same patch for the Appium sources.
+  `files/patch/appium-3_3_0.diff` is the same patch for the Appium sources.
 
 ### Change the patch
 
@@ -318,7 +318,7 @@ The patch is kept twice: `files/patch/appium-<version>.diff` for the Appium sour
 | `make image` | the image build and contents, the assumptions on the base image that a new release may break (where Appium is, the entrypoint as PID 1, the user, the Node of the patch build, the base driver version and files the patch replaces, the modules of the lockfile installed, the drivers and plugins using the patched base driver and supporting the Appium version, the default capabilities known to the drivers, the insecure features and the minimum Android of the drivers), the Android and iOS modules and the healthcheck with a fake adb and WDA, Appium startup with the env vars of the image and of mcloud-agent, `RECORD_ARTIFACTS=false`, an invalid configuration (exit `0`), shutdown (also during the startup), the `appium-image` stage with its plugin | Docker |
 | `make patch` | the Appium patch inside the image with `node --test` (`tests/patch/*.test.mjs`): recording markers, `/status-wda`, `/status-adb`, STF device updates and the TLS of the STF API (the pinned key, the verified certificate), the shared app storage, the grid registration of a slow hub and the logged reasons of a refused one | Docker |
 | `make e2e` | iOS (also wireless) and Android containers with the mcloud-agent settings and a fake device (`tests/fixtures/fake-device.js`): startup, health, usbmuxd and adb forwarding, video recording and the shared artifacts of sessions (back-to-back and overlapping ones, a static screen of WDA, the screenshot as the first frame, the watchdog), `docker stop`, the exit code 101 of mcloud-grid (the recording of an active session is shared) | Docker |
-| `make patch-sync` | the js files of the patch are the build of the patch diff (Appium sources of the base image version, built in `node:22`) | Docker |
+| `make patch-sync` | the js files of the patch are the build of the patch diff (Appium sources of the base image version, built in `node:24`) | Docker |
 
 The docker tests build the image once as `zbr-appium:test` (`IMAGE` overrides the tag, `REBUILD=true` forces a new build, `SKIP_BUILD=true` skips the build of `make image`). CI builds it once in the job `build` and runs `make image`, `make patch` and `make e2e` in parallel on it (the jobs `docker (image)`, `docker (patch)`, `docker (e2e)`). The image is amd64 only, so on Apple silicon it runs emulated and the docker tests take a while. With `JUNIT_DIR` set the results are also written as JUnit XML.
 

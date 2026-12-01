@@ -2,7 +2,7 @@
 # STF_AUTH_TOKEN is declared empty as documentation of the supported env vars; the real value is passed at runtime
 # The base image by its tag and its digest (the tag documents the release, the digest pins its content); a new release
 # needs the patch of files/patch ported and the npm lockfiles written again (scripts/npm-locks.sh)
-FROM appium/appium:v3.1.1-p0@sha256:0effd2bd4f29e9a6d1347c7b70051eb576722d282f2f9dde4bb2f0fa7daf3503 AS base
+FROM appium/appium:v3.3.0-p0@sha256:a01d1c31617ad447e253a84e5a3af0c9e07a7ccd97c2b92d4014b7f55670367b AS base
 
 # The base image is linux/amd64 only (Android platform-tools, OpenJDK path): another platform would build
 # an image with amd64 binaries, so the build stops
@@ -27,7 +27,7 @@ FROM scratch AS appium
 # hadolint ignore=DL3067
 COPY --from=base / /
 ENV PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/opt/android/platform-tools:/opt/android/build-tools \
-    JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64 \
+    JAVA_HOME=/usr/lib/jvm/java-25-openjdk-amd64 \
     ANDROID_HOME=/opt/android \
     TZ=UTC
 WORKDIR /home/androidusr
@@ -42,16 +42,17 @@ USER root
 RUN export DEBIAN_FRONTEND=noninteractive && \
     apt-get update && \
     apt-get -y install --no-install-recommends \
-        iputils-ping nano jq telnet netcat-traditional curl ffmpeg \
+        ca-certificates iputils-ping nano jq telnet netcat-traditional curl ffmpeg \
         libimobiledevice-utils libimobiledevice6 socat inotify-tools openssh-client fonts-dejavu-core && \
-    # androidusr of the base image is a sudoer without a password: the user of Appium gets no root
+    # the user of Appium gets no root: no sudo (the base image of Appium 3.3.0 has none, older ones made androidusr a
+    # sudoer without a password)
     export SUDO_FORCE_REMOVE=yes && apt-get -y purge sudo && \
-    gpasswd -d androidusr sudo && \
+    case " $(id -nG androidusr) " in *" sudo "*) gpasswd -d androidusr sudo ;; esac && \
     rm -rf /var/lib/apt/lists/*
 
 # The Appium of the base image: the drivers are installed and the patch is copied into APPIUM_HOME (the base
 # image keeps its own drivers in ~/.appium); a new base image may move Appium, tests/image_test.sh checks it
-ENV APPIUM_HOME=/usr/lib/node_modules/appium
+ENV APPIUM_HOME=/usr/local/lib/node_modules/appium
 RUN appium_dir="$(dirname "$(readlink -f "$(command -v appium)")")" && \
     if [ "${appium_dir}" != "${APPIUM_HOME}" ]; then \
       echo "[error] APPIUM_HOME is ${APPIUM_HOME} but the Appium of the base image is in ${appium_dir}" >&2; \
@@ -94,9 +95,14 @@ RUN --mount=type=bind,source=files/npm,target=/tmp/npm \
       ln -s ${APPIUM_HOME} ${APPIUM_HOME}/node_modules/${extension}/node_modules/appium; \
     done && \
     npm cache clean --force
-# the XCUITest driver loads appium-ios-remotexpc as it does in a session
-RUN node -e "require(process.env.APPIUM_HOME + '/node_modules/appium-xcuitest-driver/build/lib/device/remotexpc-utils.js') \
-        .getRemoteXPCServices().then((s) => { if (typeof s.startCrashReportsService !== 'function') process.exit(1); })"
+# the XCUITest driver loads appium-ios-remotexpc as it does in a session (an ES module since XCUITest 12)
+RUN node --input-type=module -e "const loader = await import(process.env.APPIUM_HOME + \
+        '/node_modules/appium-xcuitest-driver/build/lib/device/remote-xpc/module-loader.js'); \
+      const mod = await loader.tryLoadRemoteXPCModule(); \
+      if (typeof mod?.Services?.startCrashReportsService !== 'function') { \
+        console.error('[error] the XCUITest driver does not load appium-ios-remotexpc:', loader.getLastRemoteXPCImportError()); \
+        process.exit(1); \
+      }"
 
 # Set environment variables
 ENV ANDROID_DEVTOOLS_PORT=9222

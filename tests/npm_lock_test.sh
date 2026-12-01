@@ -24,9 +24,10 @@ EOF
 
 section "lockfiles"
 for dir in "${LOCKS[@]}"; do
+  # the modules bundled in a package (bundleDependencies, e.g. the drivers) come with it and its integrity
   check "${dir}: every module has the resolved url of the registry and an sha512 integrity" "" "$(lock_check "$dir" '
 for path, entry in packages.items():
-    if path in local or entry.get("link"):
+    if path in local or entry.get("link") or entry.get("inBundle"):
         continue
     if not entry.get("resolved", "").startswith("https://registry.npmjs.org/") or \
             not entry.get("integrity", "").startswith("sha512-"):
@@ -54,9 +55,10 @@ for kind in ["devDependencies" if "devDependencies" in pkg else "dependencies"]:
             print(name, spec)
 ')"
   # the modules with install scripts, which npm ci of the Dockerfile does not run: the root (the postinstall of Appium
-  # installs the extensions of an npm option), sharp and appium-ios-tuntap (prebuilt binaries, checked in the image)
+  # installs the extensions of an npm option), sharp and appium-ios-tuntap (prebuilt binaries, checked in the image),
+  # @appium/coresim of the XCUITest driver (CoreSimulator of macOS: its install script does nothing on Linux)
   check "${dir}: only the known modules have install scripts" "" "$(lock_check "$dir" '
-known = {"sharp", "appium-ios-tuntap"}
+known = {"sharp", "appium-ios-tuntap", "@appium/coresim"}
 for path, entry in packages.items():
     if path and entry.get("hasInstallScript") and path.rsplit("node_modules/", 1)[-1] not in known:
         print(path)
@@ -64,7 +66,8 @@ for path, entry in packages.items():
 done
 check "files/npm/appium: package.json is the one of Appium with devDependencies" "appium" \
   "$(jq -r 'select(.devDependencies and (.dependencies | length) > 0) | .name' files/npm/appium/package.json)"
-check "the Playwright driver is a local devDependency of APPIUM_HOME" "file:../../../../opt/playwright/driver" \
+# relative to APPIUM_HOME, /usr/local/lib/node_modules/appium of the base image
+check "the Playwright driver is a local devDependency of APPIUM_HOME" "file:../../../../../opt/playwright/driver" \
   "$(jq -r '.devDependencies["appium-mcloud-playwright-driver"]' files/npm/appium/package.json)"
 
 section "Dockerfile"
@@ -112,6 +115,24 @@ check "the bin links of the removed modules are removed" "a" \
 check "the links of the lockfile, its modules and a missing optional one stay" "l 2.0.0" \
   "$(readlink "$dir/node_modules/l" | sed 's|^\.\./||') $(jq -r .version "$dir/node_modules/@s/b/package.json")"
 check "the npm record of node_modules is removed" "no" "$(test -e "$dir/node_modules/.package-lock.json" && echo yes || echo no)"
+
+dir="${WORK}/bundle"
+project "$dir" '{"": {}, "node_modules/d": {"version": "1.0.0"},
+  "node_modules/d/node_modules/@img/bin-linux": {"version": "1.0.0", "inBundle": true, "optional": true},
+  "node_modules/d/node_modules/s/node_modules/semver": {"inBundle": true, "optional": true},
+  "node_modules/d/node_modules/s": {"version": "1.0.0", "inBundle": true}, "node_modules/e": {"version": "1.0.0"}}'
+module "$dir/node_modules/d" 1.0.0
+module "$dir/node_modules/d/node_modules/s" 1.0.0
+mkdir -p "$dir/node_modules/d/node_modules/@img/bin-linux" "$dir/node_modules/d/node_modules/s/node_modules/semver" \
+  "$dir/node_modules/e"
+output="$(node files/npm/exact-tree.js "$dir" 2>&1)"
+status=$?
+bundled="$dir/node_modules/d/node_modules"
+check "the empty folders of the optional modules a bundle does not have are removed" "1 no no yes" \
+  "${status} $([[ -e "$bundled/@img/bin-linux" ]] && echo yes || echo no) $([[ -e "$bundled/s/node_modules/semver" ]] &&
+    echo yes || echo no) $([[ -e "$bundled/s/package.json" ]] && echo yes || echo no)"
+check_contains "a folder without package.json of a module that is not an optional bundled one fails" \
+  "node_modules/e: no package.json" "$output"
 
 dir="${WORK}/version"
 project "$dir" '{"": {}, "node_modules/a": {"version": "1.0.0"}}'

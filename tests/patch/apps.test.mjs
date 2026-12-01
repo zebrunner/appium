@@ -116,7 +116,7 @@ describe('shared application storage', () => {
       // the same path of two servers is two files
       assert.notEqual((await getSharedApp('http://a.example/x.apk')).file, (await getSharedApp('http://b.example/x.apk')).file);
       // the dot segments of a url are resolved by URL, also the encoded ones: the file stays in the storage
-      for (const escape of ['http://evil/../../usr/lib/node_modules/appium/x.js', 'http://evil/%2e%2e/%2E%2E/x.apk',
+      for (const escape of ['http://evil/../../usr/local/lib/node_modules/appium/x.js', 'http://evil/%2e%2e/%2E%2E/x.apk',
         'http://evil/a%2F..%2F..%2Fx.apk']) {
         const {file} = await getSharedApp(escape);
         assert.equal(path.relative(path.join(appsDir, 'evil'), path.dirname(file)).length, 64, escape);
