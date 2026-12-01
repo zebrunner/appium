@@ -66,7 +66,8 @@ for path, entry in packages.items():
 done
 check "files/npm/appium: package.json is the one of Appium with devDependencies" "appium" \
   "$(jq -r 'select(.devDependencies and (.dependencies | length) > 0) | .name' files/npm/appium/package.json)"
-check "the Playwright driver is a local devDependency of APPIUM_HOME" "file:../../../../opt/playwright/driver" \
+# relative to APPIUM_HOME, /usr/local/lib/node_modules/appium of the base image
+check "the Playwright driver is a local devDependency of APPIUM_HOME" "file:../../../../../opt/playwright/driver" \
   "$(jq -r '.devDependencies["appium-mcloud-playwright-driver"]' files/npm/appium/package.json)"
 
 section "Dockerfile"

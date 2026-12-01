@@ -100,7 +100,7 @@
   "gitHead": "6fec1bfbeb4bb556e0ac08c047941b90a07d2838",
   "devDependencies": {
     "appium-ios-remotexpc": "5.28.6",
-    "appium-mcloud-playwright-driver": "file:../../../../opt/playwright/driver",
+    "appium-mcloud-playwright-driver": "file:../../../../../opt/playwright/driver",
     "appium-uiautomator2-driver": "8.7.3",
     "appium-xcuitest-driver": "12.22.8"
   }
