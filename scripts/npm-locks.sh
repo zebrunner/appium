@@ -74,13 +74,15 @@ in_base '
   '\''
   as_user npm install --package-lock-only --install-strategy=shallow "${npm_opts[@]}"
   # the modules of the base image have no lockfile (a global install): their entries get the resolved url and the
-  # integrity of the registry, as npm writes them for a new module
+  # integrity of the registry, as npm writes them for a new module; not the modules bundled in a package (the drivers
+  # ship their dependencies in their tarball, bundleDependencies): they come with the package and its integrity
   as_user node -e '\''
     const fs = require("node:fs");
     const pacote = require("/usr/local/lib/node_modules/npm/node_modules/pacote");
     const lock = JSON.parse(fs.readFileSync("package-lock.json", "utf8"));
     const missing = Object.entries(lock.packages)
-      .filter(([path, entry]) => path.startsWith("node_modules/") && !entry.link && !entry.resolved);
+      .filter(([path, entry]) =>
+        path.startsWith("node_modules/") && !entry.link && !entry.inBundle && !entry.resolved);
     const fill = async ([path, entry]) => {
       const name = entry.name || path.slice(path.lastIndexOf("node_modules/") + "node_modules/".length);
       const manifest = await pacote.manifest(`${name}@${entry.version}`, {fullMetadata: false});
@@ -118,7 +120,8 @@ in_base '
   copy_out files/npm/images package-lock.json
 '
 
-# every package has the resolved url of the registry and its integrity (tests/npm_lock_test.sh checks it too)
+# every package has the resolved url of the registry and its integrity, but the ones bundled in a package
+# (tests/npm_lock_test.sh checks it too)
 for lock in files/npm/appium files/playwright files/npm/images; do
   python3 - "$REPO/${lock}/package-lock.json" << 'EOF'
 import json
@@ -128,7 +131,7 @@ lock = json.load(open(sys.argv[1]))
 # the local packages: the root and the targets of the links (the Playwright driver)
 local = {""} | {entry["resolved"] for entry in lock["packages"].values() if entry.get("link")}
 bad = [path for path, entry in lock["packages"].items()
-       if path not in local and not entry.get("link")
+       if path not in local and not entry.get("link") and not entry.get("inBundle")
        and not (entry.get("resolved", "").startswith("https://registry.npmjs.org/")
                 and entry.get("integrity", "").startswith("sha512-"))]
 if bad:

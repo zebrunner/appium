@@ -2,7 +2,9 @@
 // Makes the node_modules of a project exactly its package-lock.json after `npm ci` of the image build. npm ci installs
 // the whole npm-shrinkwrap.json of a package, also the modules the lockfile left out (the copy of Appium and the
 // optional appium-ios-remotexpc of the shrinkwraps of the drivers): those are removed. A module of another version than
-// its lockfile entry, or a missing one that is not optional, fails the build.
+// its lockfile entry, or a missing one that is not optional, fails the build. npm leaves an empty folder for an optional
+// module bundled in a package (bundleDependencies) that its tarball does not have, e.g. the sharp binaries of another
+// platform in a driver: the folder is removed, so that the module is looked up in the parent folders.
 //
 // Usage: node exact-tree.js <project dir>
 
@@ -42,6 +44,15 @@ function walk(dir, location) {
         }
         continue;
       }
+      if (!fs.existsSync(path.join(pkgDir, 'package.json'))) {
+        if (entry.inBundle && entry.optional && fs.readdirSync(pkgDir).length === 0) {
+          fs.rmdirSync(pkgDir);
+          removed.push(`${pkgLocation} (empty, not in its bundle)`);
+        } else {
+          errors.push(`${pkgLocation}: no package.json`);
+        }
+        continue;
+      }
       const {version} = JSON.parse(fs.readFileSync(path.join(pkgDir, 'package.json'), 'utf8'));
       if (version !== entry.version) {
         errors.push(`${pkgLocation}: ${version} is installed, the lockfile has ${entry.version}`);
@@ -53,7 +64,8 @@ function walk(dir, location) {
   const bin = path.join(modules, '.bin');
   for (const name of fs.existsSync(bin) ? fs.readdirSync(bin) : []) {
     if (!fs.existsSync(path.join(bin, name))) {
-      fs.rmSync(path.join(bin, name), {force: true});
+      // unlink: rmSync with force does not remove a dangling link in some Node.js versions (macOS)
+      fs.unlinkSync(path.join(bin, name));
     }
   }
 }
