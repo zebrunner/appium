@@ -55,7 +55,10 @@ remotexpc="$(npm_version appium appium-ios-remotexpc)"
 check "appium-ios-remotexpc ${remotexpc} is installed" "$remotexpc" \
   "$(in_image 'jq -r .version "$APPIUM_HOME/node_modules/appium-ios-remotexpc/package.json"')"
 check "the XCUITest driver loads appium-ios-remotexpc" "function" \
-  "$(in_image 'cd "$APPIUM_HOME/node_modules/appium-xcuitest-driver" && node -e "require(\"./build/lib/device/remotexpc-utils.js\").getRemoteXPCServices().then((s) => console.log(typeof s.startCrashReportsService), (e) => console.log(e.message))"')"
+  "$(in_image 'cd "$APPIUM_HOME/node_modules/appium-xcuitest-driver" && node --input-type=module -e "
+    const loader = await import(\"./build/lib/device/remote-xpc/module-loader.js\");
+    const mod = await loader.tryLoadRemoteXPCModule();
+    console.log(mod ? typeof mod.Services?.startCrashReportsService : String(loader.getLastRemoteXPCImportError()))"')"
 # S6: the modules are the ones of the lockfiles (files/npm/exact-tree.js in the build), the extensions use the patched
 # Appium of APPIUM_HOME as their peer
 check "the modules of APPIUM_HOME are the ones of files/npm/appium/package-lock.json" "$(jq -r '.packages | to_entries[] |

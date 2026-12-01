@@ -87,7 +87,6 @@ if [[ "${PLATFORM_NAME}" == "ios" ]]; then
       "appium:mjpegServerPort": $mjpegServerPort,
       "appium:clearSystemFiles": false,
       "appium:webDriverAgentUrl": $webDriverAgentUrl,
-      "appium:simpleIsVisibleCheck": true,
       "appium:wdaLocalPort": $wdaLocalPort
     } + (if $simulator then {"appium:isHeadless": true} else {} end)
     | if $mjpegForward then . else del(."appium:mjpegServerPort") end'

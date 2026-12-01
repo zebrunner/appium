@@ -69,7 +69,8 @@ check "webDriverAgentUrl" '"http://connector:8100"' "$(json_get "$caps" 'j["appi
 check "mjpegServerPort is a number" '8101' "$(json_get "$caps" 'j["appium:mjpegServerPort"]')"
 # XCUITest accepts "false" strings but doesn't convert them: `if (opts.clearSystemFiles)` is then true
 check "clearSystemFiles is the JSON boolean false" 'false' "$(json_get "$caps" 'j["appium:clearSystemFiles"]')"
-check "simpleIsVisibleCheck is the JSON boolean true" 'true' "$(json_get "$caps" 'j["appium:simpleIsVisibleCheck"]')"
+# XCUITest 12 has no simpleIsVisibleCheck anymore (an unknown capability is warned about in every session)
+check "no simpleIsVisibleCheck" 'false' "$(json_get "$caps" '"appium:simpleIsVisibleCheck" in j')"
 check "wdaLocalPort is a number" '8100' "$(json_get "$caps" 'j["appium:wdaLocalPort"]')"
 check "no preventWDAAttachments (unused by XCUITest)" 'false' "$(json_get "$caps" '"appium:preventWDAAttachments" in j')"
 check "a real device is not headless" 'false' "$(json_get "$caps" '"appium:isHeadless" in j')"
