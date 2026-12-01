@@ -4,7 +4,7 @@
   "description": "The images plugin of Appium and sharp of the appium-image stage of Zebrunner MCloud Appium (EXTRA_MODULE_DIR)",
   "license": "Apache-2.0",
   "dependencies": {
-    "@appium/images-plugin": "4.1.0",
-    "sharp": "0.34.5"
+    "@appium/images-plugin": "5.0.2",
+    "sharp": "0.35.5"
   }
 }

@@ -54,9 +54,10 @@ for kind in ["devDependencies" if "devDependencies" in pkg else "dependencies"]:
             print(name, spec)
 ')"
   # the modules with install scripts, which npm ci of the Dockerfile does not run: the root (the postinstall of Appium
-  # installs the extensions of an npm option), sharp and appium-ios-tuntap (prebuilt binaries, checked in the image)
+  # installs the extensions of an npm option), sharp and appium-ios-tuntap (prebuilt binaries, checked in the image),
+  # @appium/coresim of the XCUITest driver (CoreSimulator of macOS: its install script does nothing on Linux)
   check "${dir}: only the known modules have install scripts" "" "$(lock_check "$dir" '
-known = {"sharp", "appium-ios-tuntap"}
+known = {"sharp", "appium-ios-tuntap", "@appium/coresim"}
 for path, entry in packages.items():
     if path and entry.get("hasInstallScript") and path.rsplit("node_modules/", 1)[-1] not in known:
         print(path)

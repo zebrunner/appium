@@ -48,7 +48,7 @@ for driver in uiautomator2:appium-uiautomator2-driver xcuitest:appium-xcuitest-d
 done
 playwright_path="$(printf '%s' "$drivers" | python3 -c "import json,sys; print(json.load(sys.stdin)['playwright']['installPath'])" 2>&1)"
 check "the Playwright driver is linked into APPIUM_HOME" \
-  "/usr/lib/node_modules/appium/node_modules/appium-mcloud-playwright-driver /opt/playwright/driver" \
+  "/usr/local/lib/node_modules/appium/node_modules/appium-mcloud-playwright-driver /opt/playwright/driver" \
   "${playwright_path} $(in_image 'readlink -f "$APPIUM_HOME/node_modules/appium-mcloud-playwright-driver"')"
 # the module of the XCUITest driver for iOS 18+ in APPIUM_HOME, loaded by the driver as in a session
 remotexpc="$(npm_version appium appium-ios-remotexpc)"
@@ -69,7 +69,7 @@ check "the modules of APPIUM_HOME are the ones of files/npm/appium/package-lock.
       try { v = e.link ? \"link\" : require(\"./\" + p + \"/package.json\").version; } catch {}
       console.log(p + \" \" + v);
     }" | sort')"
-check "the extensions link the Appium of APPIUM_HOME" "/usr/lib/node_modules/appium /usr/lib/node_modules/appium /usr/lib/node_modules/appium" \
+check "the extensions link the Appium of APPIUM_HOME" "/usr/local/lib/node_modules/appium /usr/local/lib/node_modules/appium /usr/local/lib/node_modules/appium" \
   "$(in_image 'for e in "$APPIUM_HOME"/node_modules/appium-uiautomator2-driver "$APPIUM_HOME"/node_modules/appium-xcuitest-driver /opt/playwright/driver; do
     readlink "$e/node_modules/appium"; done | xargs')"
 check "no other copy of Appium is installed" "" \

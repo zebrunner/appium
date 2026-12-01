@@ -36,7 +36,7 @@ fi
 in_base() {
   docker run --rm --platform "$PLATFORM" --user root --volume "$REPO:/src" \
     --env HOST_OWNER="$(id -u):$(id -g)" --entrypoint bash "$base_image" -c "set -euo pipefail
-    export APPIUM_HOME=/usr/lib/node_modules/appium
+    export APPIUM_HOME=/usr/local/lib/node_modules/appium
     as_user() { runuser -u androidusr -- env HOME=/home/androidusr \"\$@\"; }
     npm_opts=(--ignore-scripts --legacy-peer-deps --no-audit --no-fund --update-notifier=false --loglevel=error)
     copy_out() { cp \"\${@:2}\" \"/src/\$1/\" && (cd \"/src/\$1\" && chown \"\$HOST_OWNER\" \"\${@:2}\"); }
@@ -77,7 +77,7 @@ in_base '
   # integrity of the registry, as npm writes them for a new module
   as_user node -e '\''
     const fs = require("node:fs");
-    const pacote = require("/usr/lib/node_modules/npm/node_modules/pacote");
+    const pacote = require("/usr/local/lib/node_modules/npm/node_modules/pacote");
     const lock = JSON.parse(fs.readFileSync("package-lock.json", "utf8"));
     const missing = Object.entries(lock.packages)
       .filter(([path, entry]) => path.startsWith("node_modules/") && !entry.link && !entry.resolved);
