@@ -20,6 +20,12 @@ jobs:
   lint:
     uses: zebrunner/mcloud-conventions/.github/workflows/lint.yml@v1
 
+  # no value of a real farm in the files, the commits and the pull request (CONVENTIONS.md#private-values)
+  private-values:
+    uses: zebrunner/mcloud-conventions/.github/workflows/private-values.yml@v1
+    secrets:
+      patterns: ${{ secrets.MCLOUD_PRIVATE_PATTERNS }}
+
   tests:
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -122,7 +128,7 @@ jobs:
 
   # the image of a merge into develop to public.ecr.aws after all the checks (CONVENTIONS.md#versions)
   publish:
-    needs: [lint, tests, docker, patch-sync]
+    needs: [lint, private-values, tests, docker, patch-sync]
     if: github.event_name == 'push' && github.ref == 'refs/heads/develop'
     permissions:
       contents: read
