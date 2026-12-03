@@ -1,16 +1,11 @@
-diff --git a/packages/appium/lib/grid-register.js b/packages/appium/lib/grid-register.js
-index 80e22ef..faeb9cc 100644
---- a/packages/appium/lib/grid-register.js
-+++ b/packages/appium/lib/grid-register.js
-@@ -39,17 +39,197 @@ async function registerNode(data, addr, port, basePath) {
-   postRequest(data, addr, port, basePath);
+diff --git a/packages/appium/lib/bootstrap/grid-v3-register.ts b/packages/appium/lib/bootstrap/grid-v3-register.ts
+index 7e1f1dc..94d4f11 100644
+--- a/packages/appium/lib/bootstrap/grid-v3-register.ts
++++ b/packages/appium/lib/bootstrap/grid-v3-register.ts
+@@ -113,23 +113,182 @@ function hubUri(config: Grid3HubConfiguration): string {
+   return `${protocol}://${config.hubHost}:${config.hubPort}`;
  }
  
--async function registerToGrid(postOptions, configHolder) {
--  try {
--    const {status} = await axios(postOptions);
--    if (status !== 200) {
--      throw new Error(`Request failed with code ${status}`);
 +// Fork (Zebrunner): the hub (mcloud-grid) refuses a node by an HTTP 500 error page of Jetty with the reason in its
 +// title; the reason and a hint what to check are logged instead of "Request failed with status code 500"
 +const REASON_MAX_LENGTH = 400;
@@ -19,14 +14,10 @@ index 80e22ef..faeb9cc 100644
 +// the hub answers a registration after it checked the node: its url (NODE_REACHABILITY_TIMEOUT) and its node token
 +// with STF
 +const REGISTRATION_TIMEOUT_MS = 60 * 1000;
-+const HTML_ENTITIES = {quot: '"', amp: '&', lt: '<', gt: '>', apos: "'", nbsp: ' '};
++const HTML_ENTITIES: Record<string, string> = {quot: '"', amp: '&', lt: '<', gt: '>', apos: "'", nbsp: ' '};
 +
-+/**
-+ * @param {string} text
-+ * @returns {string}
-+ */
-+function decodeHtmlEntities(text) {
-+  return text.replace(/&(#x[0-9a-f]+|#[0-9]+|[a-z]+);/gi, (entity, name) => {
++function decodeHtmlEntities(text: string): string {
++  return text.replace(/&(#x[0-9a-f]+|#[0-9]+|[a-z]+);/gi, (entity, name: string) => {
 +    if (name[0] !== '#') {
 +      return HTML_ENTITIES[name.toLowerCase()] ?? entity;
 +    }
@@ -35,49 +26,41 @@ index 80e22ef..faeb9cc 100644
 +  });
 +}
 +
-+/**
-+ * @param {any} data - the response body parsed by axios
-+ * @returns {string}
-+ */
-+function responseBodyText(data) {
++/** @param data - the response body parsed by axios */
++function responseBodyText(data: any): string {
 +  if (Buffer.isBuffer(data)) {
 +    return data.toString();
 +  }
 +  if (data && typeof data === 'object') {
 +    const message = data.message ?? data.value?.message ?? data.msg;
-+    return _.isString(message) ? message : JSON.stringify(data);
++    return typeof message === 'string' ? message : JSON.stringify(data);
 +  }
-+  return _.isNil(data) ? '' : String(data);
++  return data == null ? '' : String(data);
 +}
 +
-+/**
-+ * @param {string} html - an error page, e.g. the one of Jetty: <title>Error 500 {message}</title>
-+ * @returns {string}
-+ */
-+function htmlErrorText(html) {
++/** @param html - an error page, e.g. the one of Jetty: <title>Error 500 {message}</title> */
++function htmlErrorText(html: string): string {
 +  const match =
-+    /<title[^>]*>([\s\S]*?)<\/title>/i.exec(html) ??
-+    /<th>\s*MESSAGE:\s*<\/th>\s*<td>([\s\S]*?)<\/td>/i.exec(html);
++    /<title[^>]*>([\s\S]*?)<\/title>/i.exec(html) ?? /<th>\s*MESSAGE:\s*<\/th>\s*<td>([\s\S]*?)<\/td>/i.exec(html);
 +  const text = match ? match[1] : html.replace(/<(script|style)[^>]*>[\s\S]*?<\/\1>/gi, ' ');
 +  return text.replace(/<[^>]*>/g, ' ');
 +}
 +
 +/**
 + * The reason of a failed registration request
-+ * @param {any} err - the error of axios
-+ * @param {string} uri - the hub
-+ * @returns {string} e.g. "HTTP 500: Node http://... is not reachable from the hub (...), so it is not registered. ..."
++ * @param err - the error of axios
++ * @param uri - the hub
++ * @returns e.g. "HTTP 500: Node http://... is not reachable from the hub (...), so it is not registered. ..."
 + */
-+export function registrationFailureReason(err, uri) {
++export function registrationFailureReason(err: any, uri: string): string {
 +  const response = err?.response;
 +  if (!response) {
 +    // a refused connection to a host with several addresses is an AggregateError without a message
-+    const message = err?.message || _.map(err?.errors, 'message').join(', ') || String(err);
++    const errors: {message?: string}[] = Array.isArray(err?.errors) ? err.errors : [];
++    const message = err?.message || errors.map((e) => e?.message).join(', ') || String(err);
 +    if (!err?.code) {
 +      return message;
-     }
--    logger.debug(
--      `Appium successfully registered with the the grid on ` + hubUri(configHolder.configuration)
++    }
 +    return `the hub ${uri} is not reachable: ${message.includes(err.code) ? message : `${err.code} ${message}`}`;
 +  }
 +  let text = responseBodyText(response.data);
@@ -101,11 +84,11 @@ index 80e22ef..faeb9cc 100644
 +
 +/**
 + * What to check for a reason of registrationFailureReason
-+ * @param {string} reason
-+ * @param {string} nodeUrl - the url the node registers with
-+ * @returns {string} the hint or an empty string
++ * @param reason
++ * @param nodeUrl - the url the node registers with
++ * @returns the hint or an empty string
 + */
-+export function registrationFailureHint(reason, nodeUrl) {
++export function registrationFailureHint(reason: string, nodeUrl?: string): string {
 +  if (reason.startsWith('the hub ')) {
 +    return 'Check SELENIUM_HOST and SELENIUM_PORT and the network to the hub';
 +  }
@@ -125,7 +108,7 @@ index 80e22ef..faeb9cc 100644
 +      'NODE_REGISTRATION_TOKEN is the node token of this host: MCLOUD_NODE_TOKEN of mcloud-agent, written by ' +
 +      './zebrunner.sh join with an invite of ./zebrunner.sh node-invite of mcloud; the token is valid only for the ' +
 +      `address of the invite, the host of the node url ${nodeUrl} (STF_PROVIDER_HOST)`
-     );
++    );
 +  }
 +  if (reason.includes('NODE_ALLOWED_NETWORKS')) {
 +    return 'Add the network of STF_PROVIDER_HOST to NODE_ALLOWED_NETWORKS of mcloud-grid';
@@ -133,32 +116,23 @@ index 80e22ef..faeb9cc 100644
 +  return '';
 +}
 +
-+/**
-+ * @param {string} text
-+ * @returns {string} the text ending with a period
-+ */
-+const sentence = (text) => (/[.!?]$/.test(text) ? text : `${text}.`);
++/** @returns the text ending with a period */
++const sentence = (text: string): string => (/[.!?]$/.test(text) ? text : `${text}.`);
 +
-+/**
-+ * @typedef RegistrationFailures
-+ * @property {number} attempts - the failed attempts since the last registration
-+ * @property {number} suppressed - the failed attempts logged at debug level since the last error
-+ * @property {string} [reason] - the reason of the last logged error
-+ * @property {number} loggedAt - the time of the last logged error
-+ */
++interface RegistrationFailures {
++  /** the failed attempts since the last registration */
++  attempts: number;
++  /** the failed attempts logged at debug level since the last error */
++  suppressed: number;
++  /** the reason of the last logged error */
++  reason?: string;
++  /** the time of the last logged error */
++  loggedAt: number;
++}
 +
-+/**
-+ * @returns {RegistrationFailures}
-+ */
-+const noRegistrationFailures = () => ({attempts: 0, suppressed: 0, reason: undefined, loggedAt: 0});
++const noRegistrationFailures = (): RegistrationFailures => ({attempts: 0, suppressed: 0, reason: undefined, loggedAt: 0});
 +
-+/**
-+ * @param {RegistrationFailures} failures
-+ * @param {string} uri
-+ * @param {string} reason
-+ * @param {string} hint
-+ */
-+function logRegistrationFailure(failures, uri, reason, hint) {
++function logRegistrationFailure(failures: RegistrationFailures, uri: string, reason: string, hint: string): void {
 +  const now = Date.now();
 +  failures.attempts++;
 +  const repeated = reason === failures.reason;
@@ -175,19 +149,27 @@ index 80e22ef..faeb9cc 100644
 +  logger.error(
 +    `An attempt to register with the grid ${uri} was unsuccessful: ${sentence(reason)}` +
 +      (hint ? ` ${sentence(hint)}` : '') +
-+      meanwhile
++      meanwhile,
 +  );
 +  Object.assign(failures, {suppressed: 0, reason, loggedAt: now});
 +}
 +
-+/**
-+ * @param {any} postOptions
-+ * @param {any} configHolder
-+ * @param {RegistrationFailures} failures
-+ */
-+async function registerToGrid(postOptions, configHolder, failures) {
-+  const uri = hubUri(configHolder.configuration);
-+  try {
+ /** POST registration payload to the Selenium Grid 3 hub. */
+ async function registerToGrid(
+-  postOptions: {url: string; method: string; data: Grid3NodeConfig},
++  postOptions: {url: string; method: string; data: Grid3NodeConfig; timeout: number},
+   configHolder: Grid3NodeConfig,
++  failures: RegistrationFailures,
+ ): Promise<void> {
+   const hubCfg = configHolder.configuration;
+   if (!hubCfg) {
+     return;
+   }
++  const uri = hubUri(hubCfg);
+   try {
+-    const {status} = await axios(postOptions);
+-    if (status !== 200) {
+-      throw new Error(`Request failed with code ${status}`);
 +    const response = await axios(postOptions);
 +    if (response.status !== 200) {
 +      throw Object.assign(new Error(`Request failed with code ${response.status}`), {response});
@@ -195,34 +177,35 @@ index 80e22ef..faeb9cc 100644
 +    if (failures.attempts > 0) {
 +      const attempts = failures.attempts;
 +      logger.info(
-+        `Appium is registered with the grid ${uri} after ${attempts} failed attempt${attempts === 1 ? '' : 's'}`
++        `Appium is registered with the grid ${uri} after ${attempts} failed attempt${attempts === 1 ? '' : 's'}`,
 +      );
 +    } else {
-+      logger.debug(`Appium successfully registered with the the grid on ` + uri);
-+    }
++      logger.debug(`Appium successfully registered with the Selenium Grid 3 hub at ` + uri);
+     }
+-    logger.debug(`Appium successfully registered with the Selenium Grid 3 hub at ` + hubUri(hubCfg));
 +    Object.assign(failures, noRegistrationFailures());
    } catch (err) {
--    logger.error(`An attempt to register with the grid was unsuccessful: ${err.message}`);
+-    logger.error(`An attempt to register with the Selenium Grid 3 hub was unsuccessful: ` + (err as Error).message);
 +    const reason = registrationFailureReason(err, uri);
-+    logRegistrationFailure(failures, uri, reason, registrationFailureHint(reason, configHolder.configuration.url));
++    logRegistrationFailure(failures, uri, reason, registrationFailureHint(reason, hubCfg.url));
    }
  }
  
-@@ -85,11 +265,12 @@ function postRequest(configHolder, addr, port, basePath) {
-     configHolder.configuration.id = `http://${configHolder.configuration.host}:${configHolder.configuration.port}`;
+@@ -167,11 +326,12 @@ function postRequest(configHolder: Grid3NodeConfig, addr?: string, port?: number
+     cfg.id = `http://${cfg.host}:${cfg.port}`;
    }
  
 -  // the post options
 +  // the post options; a hub that does not answer must not hold the registration forever
    const regRequest = {
-     url: `${hubUri(configHolder.configuration)}/grid/register`,
+     url: `${hubUri(cfg)}${GRID_V3_REGISTER_PATH}`,
      method: 'POST',
      data: configHolder,
 +    timeout: REGISTRATION_TIMEOUT_MS,
    };
  
-   if (configHolder.configuration.register !== true) {
-@@ -107,22 +288,38 @@ function postRequest(configHolder, addr, port, basePath) {
+   if (cfg.register !== true) {
+@@ -189,22 +349,37 @@ function postRequest(configHolder: Grid3NodeConfig, addr?: string, port?: number
    }
    // initiate a new Thread
    let first = true;
@@ -230,15 +213,14 @@ index 80e22ef..faeb9cc 100644
 +  let running = false;
 +  const failures = noRegistrationFailures();
    logger.debug(
-     `Starting auto register thread for the grid. ` +
-       `Will try to register every ${registerCycleInterval} ms.`
+     `Starting auto-register thread for Selenium Grid 3. ` + `Will try to register every ${registerCycleInterval} ms.`,
    );
    setInterval(async function registerRetry() {
 -    if (first) {
 -      first = false;
 -      await registerToGrid(regRequest, configHolder);
 -    } else if (!(await isAlreadyRegistered(configHolder))) {
--      // make the http POST to the grid for registration
+-      // make the http POST to the Selenium Grid 3 hub for registration
 -      await registerToGrid(regRequest, configHolder);
 +    if (running) {
 +      logger.debug(`The previous registration with the grid is still running, this cycle is skipped`);
@@ -250,7 +232,7 @@ index 80e22ef..faeb9cc 100644
 +        first = false;
 +        await registerToGrid(regRequest, configHolder, failures);
 +      } else if (!(await isAlreadyRegistered(configHolder, failures))) {
-+        // make the http POST to the grid for registration
++        // make the http POST to the Selenium Grid 3 hub for registration
 +        await registerToGrid(regRequest, configHolder, failures);
 +      }
 +    } finally {
@@ -259,43 +241,42 @@ index 80e22ef..faeb9cc 100644
    }, registerCycleInterval);
  }
  
--async function isAlreadyRegistered(configHolder) {
-+/**
-+ * @param {any} configHolder
-+ * @param {RegistrationFailures} failures
-+ */
-+async function isAlreadyRegistered(configHolder, failures) {
-   //check if node is already registered
-   const id = configHolder.configuration.id;
-   try {
-@@ -134,12 +331,16 @@ async function isAlreadyRegistered(configHolder) {
+ /** Query the Selenium Grid 3 hub to see if this node id is already registered. */
+-async function isAlreadyRegistered(configHolder: Grid3NodeConfig): Promise<boolean | undefined> {
++async function isAlreadyRegistered(
++  configHolder: Grid3NodeConfig,
++  failures: RegistrationFailures,
++): Promise<boolean | undefined> {
+   // check if node is already registered
+   const hubCfg = configHolder.configuration;
+   if (!hubCfg?.id) {
+@@ -221,11 +396,15 @@ async function isAlreadyRegistered(configHolder: Grid3NodeConfig): Promise<boole
        throw new Error(`Request failed with code ${status}`);
      }
      if (!data.success) {
 -      // if register fail, print the debug msg
--      logger.debug(`Grid registration error: ${data.msg}`);
+-      logger.debug(`Selenium Grid 3 hub registration check: ${data.msg}`);
 +      // a refused registration is logged by registerToGrid, once in a while for the same reason
 +      const log = failures.attempts > 0 ? logger.debug.bind(logger) : logger.warn.bind(logger);
 +      log(`[MCLOUD] Node is not registered on the hub, registering again: ${data.msg}`);
      }
      return data.success;
    } catch (err) {
--    logger.debug(`Hub down or not responding: ${err.message}`);
+-    logger.debug(`Selenium Grid 3 hub down or not responding: ${(err as Error).message}`);
 +    // Fork (Zebrunner): the hub ends the active session of a node that registers again (PROXY_REREGISTRATION), so a
 +    // slow or unavailable hub keeps the registration; only the explicit answer "not registered" registers the node again
-+    logger.warn(`[MCLOUD] Hub down or not responding, registration is kept: ${err.message}`);
++    logger.warn(`[MCLOUD] Hub down or not responding, registration is kept: ${(err as Error).message}`);
 +    return true;
    }
  }
- 
 diff --git a/packages/base-driver/lib/basedriver/core.ts b/packages/base-driver/lib/basedriver/core.ts
-index 53170a3..7f902ff 100644
+index d318ff6..24a812a 100644
 --- a/packages/base-driver/lib/basedriver/core.ts
 +++ b/packages/base-driver/lib/basedriver/core.ts
-@@ -22,6 +22,14 @@ import {errors} from '../protocol';
+@@ -21,6 +21,14 @@ import {errors} from '../protocol';
  import {DeviceSettings} from './device-settings';
- import * as helpers from './helpers';
  import {ExtensionCore} from './extension-core';
+ import * as helpers from './helpers';
 +import { parseWDAUrl, getWDAStatus } from './mcloud-utils';
 +import { execFile } from 'child_process';
 +import { promisify } from 'util';
@@ -307,7 +288,7 @@ index 53170a3..7f902ff 100644
  
  const NEW_COMMAND_TIMEOUT_MS = 60 * 1000;
  
-@@ -209,6 +217,48 @@ export class DriverCore<const C extends Constraints, Settings extends StringReco
+@@ -222,6 +230,48 @@ export class DriverCore<const C extends Constraints, Settings extends StringReco
      return {};
    }
  
@@ -339,7 +320,7 @@ index 53170a3..7f902ff 100644
 +    try {
 +      ({stdout: state} = await execFileAsync('adb', ['-s', deviceUDID, 'get-state'], {timeout: ADB_STATUS_TIMEOUT_MS}));
 +    } catch (err) {
-+      this.log.debug(`[MCLOUD] adb -s ${deviceUDID} get-state failed: ${err.message}`);
++      this.log.debug(`[MCLOUD] adb -s ${deviceUDID} get-state failed: ${(err as Error).message}`);
 +    }
 +    if (state.trim() === 'device') {
 +      return {'status': 'success', 'details': `Connected device with UDID ${deviceUDID} is ready for execution`};
@@ -357,17 +338,17 @@ index 53170a3..7f902ff 100644
     * method required by MJSONWP in order to determine whether it should
     * respond with an invalid session response
 diff --git a/packages/base-driver/lib/basedriver/driver.ts b/packages/base-driver/lib/basedriver/driver.ts
-index 07258f3..911d181 100644
+index 868b542..ab89867 100644
 --- a/packages/base-driver/lib/basedriver/driver.ts
 +++ b/packages/base-driver/lib/basedriver/driver.ts
 @@ -1,4 +1,6 @@
- import {util} from '@appium/support';
+ import {logger, util} from '@appium/support';
 +import fs from 'fs';
 +import path from 'path';
  import {
-   BASE_DESIRED_CAP_CONSTRAINTS,
    type AppiumServer,
-@@ -360,6 +362,36 @@ export class BaseDriver<
+   BASE_DESIRED_CAP_CONSTRAINTS,
+@@ -356,6 +358,36 @@ export class BaseDriver<
  
      this.log.info(`Session created with session id: ${this.sessionId}`);
  
@@ -375,7 +356,7 @@ index 07258f3..911d181 100644
 +    // (helpers.js), which have no session id of their own
 +    process.env.sessionId = this.sessionId;
 +
-+    const createRecordingArtifact = async (sessionId, logDir) => {
++    const createRecordingArtifact = async (sessionId: string, logDir: string) => {
 +      const filePath = path.join(logDir, `.recording-artifact-${sessionId}`);
 +      this.log.info(`[MCLOUD] File path: ${filePath}`);
 +      try {
@@ -435,72 +416,78 @@ index 07258f3..911d181 100644
 +    }
 +
      this.sessionId = null;
+     clearBidiSubscriptions(this);
    }
+diff --git a/packages/base-driver/lib/basedriver/helpers.ts b/packages/base-driver/lib/basedriver/helpers.ts
+index a7f78fe..0301e20 100644
+--- a/packages/base-driver/lib/basedriver/helpers.ts
++++ b/packages/base-driver/lib/basedriver/helpers.ts
+@@ -11,6 +11,17 @@ import {LRUCache} from 'lru-cache';
+ import type {PackageJson} from 'type-fest';
  
-diff --git a/packages/base-driver/lib/basedriver/helpers.js b/packages/base-driver/lib/basedriver/helpers.js
-index b3bdf5a..f1ab3c7 100644
---- a/packages/base-driver/lib/basedriver/helpers.js
-+++ b/packages/base-driver/lib/basedriver/helpers.js
-@@ -1,12 +1,14 @@
- import _ from 'lodash';
- import path from 'path';
- import url from 'url';
-+import {promises as nodeFs} from 'fs';
- import logger from './logger';
- import {tempDir, fs, util, timing, node} from '@appium/support';
- import { LRUCache } from 'lru-cache';
- import AsyncLock from 'async-lock';
- import axios from 'axios';
- import B from 'bluebird';
-+import { getLocalAppsFolder, getSharedApp, getSharedFolder, checkStoredApp, writeStoredAppMeta, isInSharedStorage, toError, touchSharedApp, evictSharedApps } from './mcloud-utils';
+ import {log as logger} from './logger';
++import {
++  checkStoredApp,
++  evictSharedApps,
++  getLocalAppsFolder,
++  getSharedApp,
++  getSharedFolder,
++  isInSharedStorage,
++  toError,
++  touchSharedApp,
++  writeStoredAppMeta,
++} from './mcloud-utils';
  
  // for compat with running tests transpiled and in-place
- export const {version: BASEDRIVER_VER} = fs.readPackageJsonFrom(__dirname);
-@@ -27,7 +29,10 @@ const APPLICATIONS_CACHE = new LRUCache({
-       `The application '${app}' cached at '${fullPath}' has ` +
-         `expired after ${CACHED_APPS_MAX_AGE_MS}ms`
-     );
+ export const BASEDRIVER_VER = readBaseDriverVersion();
+@@ -28,7 +39,10 @@ const APPLICATIONS_CACHE = new LRUCache<string, CachedAppInfoEntry>({
+   updateAgeOnGet: true,
+   dispose: ({fullPath}, app) => {
+     logger.info(`The application '${app}' cached at '${fullPath}' has ` + `expired after ${CACHED_APPS_MAX_AGE_MS}ms`);
 -    if (fullPath) {
 +    if (fullPath && isInSharedStorage(fullPath)) {
 +      logger.info(`[MCLOUD] APPLICATIONS_CACHE setting. Keeping the file of the shared storage: ${fullPath}`);
 +    } else if (fullPath) {
 +      logger.info(`[MCLOUD] APPLICATIONS_CACHE setting. Deleting files by path: ${fullPath}`);
-       fs.rimraf(fullPath);
+       void fs.rimraf(fullPath);
      }
    },
-@@ -43,13 +48,15 @@ process.on('exit', () => {
+@@ -51,13 +65,17 @@ process.on('exit', () => {
      return;
    }
  
 -  const appPaths = [...APPLICATIONS_CACHE.values()].map(({fullPath}) => fullPath);
 +  // the files of the shared storage are kept for the other Appium of the host
-+  const appPaths = [...APPLICATIONS_CACHE.values()].map(({fullPath}) => fullPath).filter((fullPath) => !isInSharedStorage(fullPath));
-   logger.debug(
-     `Performing cleanup of ${appPaths.length} cached ` +
-       util.pluralize('application', appPaths.length)
-   );
++  const appPaths = [...APPLICATIONS_CACHE.values()]
++    .map(({fullPath}) => fullPath)
++    .filter((fullPath) => !fullPath || !isInSharedStorage(fullPath));
+   logger.debug(`Performing cleanup of ${util.pluralize('cached application', appPaths.length, true)}`);
    for (const appPath of appPaths) {
+     if (!appPath) {
+       continue;
+     }
      try {
 +      logger.info(`[MCLOUD] process.on('exit'). Deleting files by path: ${appPath}`);
-       // @ts-ignore it's defined
        fs.rimrafSync(appPath);
      } catch (e) {
-@@ -100,6 +107,7 @@ export async function configureApp(
+       logger.warn((e as Error).message);
+@@ -127,6 +145,7 @@ export async function configureApp(
    let newApp = app;
    const originalAppLink = app;
-   let packageHash = null;
-+  let localAppsFolder;
-   /** @type {import('axios').AxiosResponse['headers']|undefined} */
-   let headers;
-   /** @type {RemoteAppProps} */
-@@ -161,38 +169,243 @@ export async function configureApp(
+   let packageHash: string | null = null;
++  let localAppsFolder: string | undefined;
+   let headers: AxiosResponseHeaders | RawAxiosRequestHeaders | undefined;
+   const remoteAppProps: RemoteAppProps = {
+     lastModified: null,
+@@ -186,45 +205,247 @@ export async function configureApp(
              }
            }
          }
 -        if (cachedAppInfo && status === HTTP_STATUS_NOT_MODIFIED) {
--          if (await isAppIntegrityOk(/** @type {string} */ (cachedAppInfo.fullPath), cachedAppInfo.integrity)) {
--            logger.info(`Reusing previously downloaded application at '${cachedAppInfo.fullPath}'`);
--            return verifyAppExtension(/** @type {string} */ (cachedAppInfo.fullPath), supportedAppExtensions);
+-          const cachedPath = cachedAppInfo.fullPath ?? '';
+-          if (cachedPath && (await isAppIntegrityOk(cachedPath, cachedAppInfo.integrity))) {
+-            logger.info(`Reusing previously downloaded application at '${cachedPath}'`);
+-            return verifyAppExtension(cachedPath, supportedAppExtensions);
 +
 +        // ***** [MCLOUD] The shared storage of the apps of the host (APPIUM_APPS_DIR, getSharedApp) *****
 +        let downloadIsNeeded = true;
@@ -511,8 +498,8 @@ index b3bdf5a..f1ab3c7 100644
 +          logger.warn(`[MCLOUD] The application url has no file in the shared storage, it is downloaded for this session only`);
 +          localAppsFolder = undefined;
 +        }
-+        let localFile;
-+        let fileName;
++        let localFile: string | undefined;
++        let fileName: string | undefined;
 +        let lockFile = '';
 +        // the response headers of the download, kept in the metadata of the stored app
 +        let downloadHeaders = headers;
@@ -522,16 +509,16 @@ index b3bdf5a..f1ab3c7 100644
 +        const maxLockFileLifetime = toNaturalNumber(1800, 'APPIUM_MAX_LOCK_FILE_LIFETIME');
 +        const appSizeCheckDisabled = process.env.APPIUM_APP_SIZE_DISABLE?.toLowerCase?.() === 'true';
 +        const appFetchRetriesEnv = parseInt(`${process.env.APPIUM_APP_FETCH_RETRIES}`, 10);
-+        let appFetchRetries = appFetchRetriesEnv >= 0 ? appFetchRetriesEnv : 3; // 0 disables the retries
++        const appFetchRetries = appFetchRetriesEnv >= 0 ? appFetchRetriesEnv : 3; // 0 disables the retries
 +        // the session owns the .lock (it downloads the app) only when it created the .lock
 +        let lockOwned = false;
 +
 +        // the last refresh of the .lock by its download (refreshLockWhileDownloading), null when there is no .lock (anymore)
-+        const lockRefreshedTime = async () => {
++        const lockRefreshedTime = async (): Promise<Date | null> => {
 +          try {
 +            return (await fs.stat(lockFile)).mtime;
 +          } catch (err) {
-+            if (err.code === 'ENOENT') {
++            if ((err as NodeJS.ErrnoException).code === 'ENOENT') {
 +              return null;
 +            }
 +            throw err;
@@ -543,13 +530,13 @@ index b3bdf5a..f1ab3c7 100644
 +          try {
 +            lockDetails = await fs.readFile(lockFile, 'utf8');
 +          } catch (err) {
-+            if (err.code !== 'ENOENT') {
++            if ((err as NodeJS.ErrnoException).code !== 'ENOENT') {
 +              throw err;
 +            }
 +          }
 +          logger.info(`[MCLOUD] The application is being downloaded by another session (.lock), waiting for its end. Device/session details: ${lockDetails}`);
 +          let attemptsCount = 0;
-+          let refreshedTime;
++          let refreshedTime: Date | null;
 +          while ((refreshedTime = await lockRefreshedTime()) && (attemptsCount++ < maxAttemptsCount)) {
 +            const diffInSeconds = (new Date().getTime() - refreshedTime.getTime()) / 1000;
 +            // a running download refreshes its .lock: an old one is left by a download that died
@@ -568,7 +555,7 @@ index b3bdf5a..f1ab3c7 100644
            }
 -          logger.info(
 -            `The application at '${cachedAppInfo.fullPath}' does not exist anymore ` +
--              `or its integrity has been damaged. Deleting it from the internal cache`
+-              `or its integrity has been damaged. Deleting it from the internal cache`,
 -          );
 -          APPLICATIONS_CACHE.delete(appCacheKey);
 -
@@ -578,19 +565,22 @@ index b3bdf5a..f1ab3c7 100644
 +        // whether the stored app is the app of this url (checkStoredApp): its metadata, the response of this url and its
 +        // sha256; the stored app of another url, of another version or a changed one is never used
 +        const isStoredAppUsable = async () => {
-+          if (!await fs.exists(localFile)) {
++          if (!localFile || !sharedApp || !(await fs.exists(localFile))) {
 +            return false;
            }
--          ({stream, headers, status} = await queryAppLink(newApp, {...DEFAULT_REQ_HEADERS}));
-+          const {ok, reason} = await checkStoredApp(/** @type {any} */ (sharedApp), headers, appSizeCheckDisabled);
+-          result = await queryAppLink(newApp, {...DEFAULT_REQ_HEADERS});
+-          stream = result.stream;
+-          headers = result.headers;
+-          status = result.status;
++          const {ok, reason} = await checkStoredApp(sharedApp, headers, appSizeCheckDisabled);
 +          logger.info(`[MCLOUD] The stored application ${ok ? 'is used' : 'is not used'}: ${reason}`);
 +          return ok;
 +        };
 +        // the stored app is used by the session
 +        const useStoredApp = async () => {
 +          // used now: the eviction of another Appium of the host keeps it
-+          await touchSharedApp(localFile);
-+          newApp = localFile;
++          await touchSharedApp(localFile as string);
++          newApp = localFile as string;
 +          downloadIsNeeded = false;
 +        };
 +        // the app of the parallel download is used when it is the app of this url, else it is downloaded for this
@@ -606,8 +596,8 @@ index b3bdf5a..f1ab3c7 100644
 +          }
 +        };
 +
-+        if (localAppsFolder !== undefined) {
-+          localFile = /** @type {any} */ (sharedApp).file;
++        if (localAppsFolder !== undefined && sharedApp) {
++          localFile = sharedApp.file;
 +          lockFile = localFile + '.lock';
 +          if (await isStoredAppUsable()) {
 +            await useStoredApp();
@@ -623,20 +613,23 @@ index b3bdf5a..f1ab3c7 100644
 -        if (onDownload) {
 -          newApp = await onDownload({
 -            url: originalAppLink,
--            headers: /** @type {import('@appium/types').HTTPHeaders} */ (_.clone(headers)),
+-            headers: structuredClone(headers) as HTTPHeaders,
 -            stream,
 -          });
 -        } else {
--          const fileName = determineFilename(headers, pathname, supportedAppExtensions);
--          newApp = await fetchApp(stream, await tempDir.path({
--            prefix: fileName,
--            suffix: '',
--          }));
-+        if (downloadIsNeeded && localAppsFolder !== undefined) {
-+          const sharedFolderPath = await getSharedFolder(/** @type {any} */ (sharedApp));
+-          const fileName = determineFilename(headers, pathname ?? '', supportedAppExtensions);
+-          newApp = await fetchApp(
+-            stream,
+-            await tempDir.path({
+-              prefix: fileName,
+-              suffix: '',
+-            }),
+-          );
++        if (downloadIsNeeded && localAppsFolder !== undefined && sharedApp) {
++          const sharedFolderPath = await getSharedFolder(sharedApp);
 +          logger.info(`[MCLOUD] Folder for local shared apps: ${sharedFolderPath}`);
-+          let sessionId = process.env.sessionId ?? 'could not define session ID';
-+          let deviceId = process.env.DEVICE_UDID ?? 'could not define device UUID';
++          const sessionId = process.env.sessionId ?? 'could not define session ID';
++          const deviceId = process.env.DEVICE_UDID ?? 'could not define device UUID';
 +          const msg = `device UUID: ${deviceId}, session ID: ${sessionId}`;
 +          logger.info(`[MCLOUD] session/device info: ${msg}`);
 +          // 'wx' fails when the .lock exists: only one of the sessions starting together downloads the app
@@ -645,14 +638,14 @@ index b3bdf5a..f1ab3c7 100644
 +            lockOwned = true;
 +            logger.info(`[MCLOUD] lock file was written successfully`);
 +          } catch (err) {
-+            if (err.code !== 'EEXIST') {
++            if ((err as NodeJS.ErrnoException).code !== 'EEXIST') {
 +              throw err;
 +            }
 +            logger.info(`[MCLOUD] Another session has just started the download of the app`);
 +            await useParallelDownload();
 +          }
 +          // the download of another session may have stored the app between the check above and the .lock
-+          if (lockOwned && await isStoredAppUsable()) {
++          if (lockOwned && (await isStoredAppUsable())) {
 +            await fs.rimraf(lockFile);
 +            lockOwned = false;
 +            await useStoredApp();
@@ -668,13 +661,14 @@ index b3bdf5a..f1ab3c7 100644
 +          const lockRefresher = lockOwned ? refreshLockWhileDownloading(lockFile, maxLockFileLifetime) : undefined;
 +          try {
 +            if (cachedAppInfo && status === HTTP_STATUS_NOT_MODIFIED) {
-+              if (await isAppIntegrityOk(/** @type {string} */ (cachedAppInfo.fullPath), cachedAppInfo.integrity)) {
-+                logger.info(`[MCLOUD] Reusing previously downloaded application at '${cachedAppInfo.fullPath}'`);
-+                return verifyAppExtension(/** @type {string} */ (cachedAppInfo.fullPath), supportedAppExtensions);
++              const cachedPath = cachedAppInfo.fullPath ?? '';
++              if (cachedPath && (await isAppIntegrityOk(cachedPath, cachedAppInfo.integrity))) {
++                logger.info(`[MCLOUD] Reusing previously downloaded application at '${cachedPath}'`);
++                return verifyAppExtension(cachedPath, supportedAppExtensions);
 +              }
 +              logger.info(
 +                `[MCLOUD] The application at '${cachedAppInfo.fullPath}' does not exist anymore ` +
-+                  `or its integrity has been damaged. Deleting it from the internal cache`
++                  `or its integrity has been damaged. Deleting it from the internal cache`,
 +              );
 +              APPLICATIONS_CACHE.delete(appCacheKey);
 +
@@ -684,7 +678,7 @@ index b3bdf5a..f1ab3c7 100644
 +              ({stream, headers, status} = await queryAppLink(newApp, reqHeaders));
 +            }
 +            for (let attemptsLeft = appFetchRetries; attemptsLeft >= 0; attemptsLeft--) {
-+              let attemptStream;
++              let attemptStream: Readable | undefined;
 +              let attemptHeaders = headers;
 +              try {
 +                logger.info(`[MCLOUD] Retry fetching remote app, attempts left ${attemptsLeft}`);
@@ -693,7 +687,7 @@ index b3bdf5a..f1ab3c7 100644
 +                if (onDownload) {
 +                  newApp = await onDownload({
 +                    url: originalAppLink,
-+                    headers: /** @type {import('@appium/types').HTTPHeaders} */ (_.clone(attemptHeaders)),
++                    headers: structuredClone(attemptHeaders) as HTTPHeaders,
 +                    stream: attemptStream,
 +                  });
 +                  // If onDownload returns a local path then validate it exists.
@@ -702,12 +696,15 @@ index b3bdf5a..f1ab3c7 100644
 +                  }
 +                } else {
 +                  if (!fileName) {
-+                    fileName = determineFilename(attemptHeaders, pathname, supportedAppExtensions);
++                    fileName = determineFilename(attemptHeaders, pathname ?? '', supportedAppExtensions);
 +                  }
-+                  newApp = await fetchApp(attemptStream, await tempDir.path({
-+                    prefix: fileName,
-+                    suffix: '',
-+                  }));
++                  newApp = await fetchApp(
++                    attemptStream,
++                    await tempDir.path({
++                      prefix: fileName,
++                      suffix: '',
++                    }),
++                  );
 +                }
 +                downloadHeaders = attemptHeaders;
 +                // Success, stop retrying
@@ -717,7 +714,7 @@ index b3bdf5a..f1ab3c7 100644
 +                  throw err;
 +                }
 +                logger.error(
-+                  `[MCLOUD] Error during fetching of the application ${err.message}. Attempts left ${attemptsLeft - 1}`
++                  `[MCLOUD] Error during fetching of the application ${toError(err).message}. Attempts left ${attemptsLeft - 1}`,
 +                );
 +              } finally {
 +                if (attemptStream && !attemptStream.destroyed) {
@@ -726,20 +723,20 @@ index b3bdf5a..f1ab3c7 100644
 +              }
 +            }
 +            // ***** Custom logic for copying of downloaded app to static location *****
-+            if (localAppsFolder !== undefined) {
++            if (localAppsFolder !== undefined && localFile && sharedApp) {
 +              logger.info(`[MCLOUD] New app path: ${newApp}`);
 +              // other sessions never see a partial app: the complete copy and its metadata are renamed into place while
 +              // the .lock is held (a session that finds the app changed meanwhile waits for the .lock)
 +              try {
-+                // @ts-ignore
 +                await fs.copyFile(newApp, localTmpFile);
-+                await writeStoredAppMeta(localFile, localTmpFile, /** @type {any} */ (sharedApp).key, downloadHeaders);
++                await writeStoredAppMeta(localFile, localTmpFile, sharedApp.key, downloadHeaders);
 +                // a folder (the .app of a simulator) is not renamed over the old app, it is removed first
-+                if (await fs.exists(localFile)
-+                  && ((await fs.stat(localFile)).isDirectory() || (await fs.stat(localTmpFile)).isDirectory())) {
++                if (
++                  (await fs.exists(localFile)) &&
++                  ((await fs.stat(localFile)).isDirectory() || (await fs.stat(localTmpFile)).isDirectory())
++                ) {
 +                  await fs.rimraf(localFile);
 +                }
-+                // @ts-ignore
 +                await fs.rename(localTmpFile, localFile);
 +              } catch (err) {
 +                // e.g. "no space left on device": the error handling marks the device Unhealthy in STF
@@ -763,20 +760,25 @@ index b3bdf5a..f1ab3c7 100644
            stream.destroy();
          }
        }
-@@ -218,7 +431,10 @@ export async function configureApp(
-     /** @type {(appPathToCache: string) => Promise<string>} */
-     const storeAppInCache = async (appPathToCache) => {
+@@ -249,7 +470,15 @@ export async function configureApp(
+ 
+     const storeAppInCache = async (appPathToCache: string): Promise<string> => {
        const cachedFullPath = cachedAppInfo?.fullPath;
 -      if (cachedFullPath && cachedFullPath !== appPathToCache) {
 +      // [MCLOUD] We control actuality of the file in custom logic.
 +      // so no need to remove file physically from shared location when updating Appium cache.
-+      if (cachedFullPath && cachedFullPath !== appPathToCache && localAppsFolder === undefined && !isInSharedStorage(cachedFullPath)) {
++      if (
++        cachedFullPath &&
++        cachedFullPath !== appPathToCache &&
++        localAppsFolder === undefined &&
++        !isInSharedStorage(cachedFullPath)
++      ) {
 +        logger.info(`[MCLOUD] storeAppInCache(). Deleting files by path: ${cachedFullPath}`);
          await fs.rimraf(cachedFullPath);
        }
-       const integrity = {};
-@@ -540,6 +756,33 @@ function isEnvOptionEnabled(optionName, defaultValue = null) {
-   return !_.isEmpty(value) && !['0', 'false', 'no'].includes(_.toLower(value));
+       const integrity: {file?: string; folder?: number} = {};
+@@ -592,6 +821,33 @@ async function isAppIntegrityOk(
+     : (await calculateFileIntegrity(currentPath)) === expectedIntegrity?.file;
  }
  
 +/**
@@ -785,20 +787,20 @@ index b3bdf5a..f1ab3c7 100644
 + * for a dead one and the app was downloaded again in parallel. The .lock is touched several times per lifetime, so its
 + * age stays below the lifetime while the download runs; the timer ends with the process of a dead download.
 + *
-+ * @param {string} lockFile
-+ * @param {number} lifetimeSec APPIUM_MAX_LOCK_FILE_LIFETIME
-+ * @returns {NodeJS.Timeout} the timer, cleared when the download ends
++ * @param lockFile
++ * @param lifetimeSec APPIUM_MAX_LOCK_FILE_LIFETIME
++ * @returns the timer, cleared when the download ends
 + */
-+function refreshLockWhileDownloading(lockFile, lifetimeSec) {
-+  const intervalMs = Math.min(Math.max(lifetimeSec * 1000 / 4, 250), 60 * 1000);
++function refreshLockWhileDownloading(lockFile: string, lifetimeSec: number): NodeJS.Timeout {
++  const intervalMs = Math.min(Math.max((lifetimeSec * 1000) / 4, 250), 60 * 1000);
 +  const timer = setInterval(async () => {
 +    const now = new Date();
 +    try {
-+      await nodeFs.utimes(lockFile, now, now);
++      await nodeFs.promises.utimes(lockFile, now, now);
 +    } catch (err) {
 +      // removed at the end of the download
-+      if (err.code !== 'ENOENT') {
-+        logger.warn(`[MCLOUD] Cannot refresh the lock file ${lockFile} of the download: ${err.message}`);
++      if ((err as NodeJS.ErrnoException).code !== 'ENOENT') {
++        logger.warn(`[MCLOUD] Cannot refresh the lock file ${lockFile} of the download: ${(err as Error).message}`);
 +      }
 +    }
 +  }, intervalMs);
@@ -806,19 +808,19 @@ index b3bdf5a..f1ab3c7 100644
 +  return timer;
 +}
 +
- /**
-  *
-  * @param {string} [envVarName]
+ function toNaturalNumber(defaultValue: number, envVarName?: string): number {
+   if (!envVarName || process.env[envVarName] === undefined) {
+     return defaultValue;
 diff --git a/packages/base-driver/lib/basedriver/mcloud-utils.ts b/packages/base-driver/lib/basedriver/mcloud-utils.ts
 new file mode 100644
-index 0000000..ccd538e
+index 0000000..23ed585
 --- /dev/null
 +++ b/packages/base-driver/lib/basedriver/mcloud-utils.ts
 @@ -0,0 +1,506 @@
 +import {fs} from '@appium/support';
 +import * as path from 'path';
 +import axios from 'axios';
-+import logger from './logger';
++import {log as logger} from './logger';
 +import util from 'util';
 +import { exec } from 'child_process';
 +import { promises as nodeFs, createReadStream } from 'fs';
@@ -904,7 +906,7 @@ index 0000000..ccd538e
 +  try {
 +    entries = await nodeFs.readdir(dir, {withFileTypes: true});
 +  } catch (err) {
-+    if (err.code === 'ENOENT') {
++    if ((err as NodeJS.ErrnoException).code === 'ENOENT') {
 +      return {apps, temporary};
 +    }
 +    throw err;
@@ -1254,7 +1256,7 @@ index 0000000..ccd538e
 +  return targetPath;
 +}
 +
-+async function executeShell(shellCommand, description) {
++async function executeShell(shellCommand: string, description: string) {
 +  const execPromisify = util.promisify(exec);
 +  try {
 +    const { stderr } = await execPromisify(shellCommand);
@@ -1264,13 +1266,13 @@ index 0000000..ccd538e
 +    }
 +    logger.info(`[MCLOUD] ${description} command was successfully executed`);
 +  } catch (error) {
-+    logger.info(`[MCLOUD] ${description} error: ${error.message}`);
++    logger.info(`[MCLOUD] ${description} error: ${toError(error).message}`);
 +    return;
 +  }
 +}
 +
 +// timeoutMs: the command is killed and the promise rejected after it (0: no limit)
-+async function executeShellWPromise(shellCommand, timeoutMs = 0) {
++async function executeShellWPromise(shellCommand: string, timeoutMs = 0) {
 +  const execPromisify = util.promisify(exec);
 +  return await execPromisify(shellCommand, {timeout: timeoutMs});
 +}
@@ -1287,7 +1289,7 @@ index 0000000..ccd538e
 +const WDA_STATUS_TIMEOUT_MS = 3000;
 +const WDA_STATUS_RETRY_DELAY_MS = 500;
 +
-+async function getWDAStatus(wdaURL, attempts = 2) {
++async function getWDAStatus(wdaURL: string, attempts = 2) {
 +  for (let attempt = 1; attempt <= attempts; attempt++) {
 +    try {
 +      return (await axios({
@@ -1296,7 +1298,7 @@ index 0000000..ccd538e
 +        timeout: WDA_STATUS_TIMEOUT_MS,
 +      })).data;
 +    } catch (e) {
-+      logger.info(`[MCLOUD] Cannot send GET request to '${wdaURL}' (attempt ${attempt} of ${attempts}). Original error: ${e.message}`);
++      logger.info(`[MCLOUD] Cannot send GET request to '${wdaURL}' (attempt ${attempt} of ${attempts}). Original error: ${toError(e).message}`);
 +      if (attempt < attempts) {
 +        await new Promise((resolve) => setTimeout(resolve, WDA_STATUS_RETRY_DELAY_MS));
 +      }
@@ -1323,14 +1325,14 @@ index 0000000..ccd538e
 +};
 diff --git a/packages/base-driver/lib/express/mcloud-auth.js b/packages/base-driver/lib/express/mcloud-auth.js
 new file mode 100644
-index 0000000..99c08a3
+index 0000000..bda85a1
 --- /dev/null
 +++ b/packages/base-driver/lib/express/mcloud-auth.js
 @@ -0,0 +1,81 @@
 +// Fork (Zebrunner): Appium of a device answers mcloud-grid only. The hub sends NODE_REGISTRATION_TOKEN (the token the
 +// node registers with) in X-MCloud-Node-Token with every request; the container itself (the healthcheck) needs none.
 +import crypto from 'node:crypto';
-+import log from './logger';
++import {log} from './logger';
 +
 +export const NODE_TOKEN_HEADER = 'x-mcloud-node-token';
 +
@@ -1408,12 +1410,12 @@ index 0000000..99c08a3
 +  warnRefused(req);
 +  return false;
 +}
-diff --git a/packages/base-driver/lib/express/middleware.js b/packages/base-driver/lib/express/middleware.js
-index e9db64d..de48879 100644
---- a/packages/base-driver/lib/express/middleware.js
-+++ b/packages/base-driver/lib/express/middleware.js
-@@ -6,6 +6,8 @@ import {match} from 'path-to-regexp';
- import {util} from '@appium/support';
+diff --git a/packages/base-driver/lib/express/middleware.ts b/packages/base-driver/lib/express/middleware.ts
+index b59a0f8..ebb80e9 100644
+--- a/packages/base-driver/lib/express/middleware.ts
++++ b/packages/base-driver/lib/express/middleware.ts
+@@ -12,6 +12,8 @@ import {match} from 'path-to-regexp';
+ 
  import {calcSignature} from '../helpers/session';
  import {getResponseForW3CError} from '../protocol/errors';
 +// Fork (Zebrunner)
@@ -1421,8 +1423,8 @@ index e9db64d..de48879 100644
  
  const SESSION_ID_PATTERN = /\/session\/([^/]+)/;
  
-@@ -100,6 +102,10 @@ export function tryHandleWebSocketUpgrade(req, socket, head, webSocketsMapping)
-   if (_.toLower(req.headers?.upgrade) !== 'websocket') {
+@@ -121,6 +123,10 @@ export function tryHandleWebSocketUpgrade({
+   if (String(req.headers?.upgrade ?? '').toLowerCase() !== 'websocket') {
      return false;
    }
 +  // Fork (Zebrunner): the WebSockets of mcloud-grid only, see mcloud-auth.js
@@ -1430,33 +1432,33 @@ index e9db64d..de48879 100644
 +    return false;
 +  }
  
-   let currentPathname;
-   try {
-diff --git a/packages/base-driver/lib/express/server.js b/packages/base-driver/lib/express/server.js
-index ddb5d55..773ce55 100644
---- a/packages/base-driver/lib/express/server.js
-+++ b/packages/base-driver/lib/express/server.js
-@@ -19,6 +19,8 @@ import {
-   handleLogContext,
+   // WebSocket handshakes are not subject to the Same-Origin Policy; browsers always send Origin
+   if (!allowCors && req.headers.origin !== undefined) {
+diff --git a/packages/base-driver/lib/express/server.ts b/packages/base-driver/lib/express/server.ts
+index 6823c0d..7b20e32 100644
+--- a/packages/base-driver/lib/express/server.ts
++++ b/packages/base-driver/lib/express/server.ts
+@@ -33,6 +33,8 @@ import {
+   handleUpgrade,
+   tryHandleWebSocketUpgrade,
  } from './middleware';
- import {guineaPig, guineaPigScrollable, guineaPigAppBanner, welcome, STATIC_DIR} from './static';
 +// Fork (Zebrunner)
 +import {requireNodeToken} from './mcloud-auth';
- import {produceError, produceCrash} from './crash';
  import {
    addWebSocketHandler,
-@@ -119,6 +121,8 @@ export function configureServer({
+   getWebSocketHandlers,
+@@ -200,6 +202,8 @@ export function configureServer(opts: ConfigureServerOpts): void {
  
    app.use(endLogFormatter);
    app.use(handleLogContext);
 +  // Fork (Zebrunner): the requests of mcloud-grid only, see mcloud-auth.js
 +  app.use(requireNodeToken);
  
-   // set up static assets
-   app.use(favicon(path.resolve(STATIC_DIR, 'favicon.ico')));
+   if (registerTestPages) {
+     registerTestPages(app, {basePath});
 diff --git a/packages/base-driver/lib/protocol/mcloud-stf.ts b/packages/base-driver/lib/protocol/mcloud-stf.ts
 new file mode 100644
-index 0000000..ee3aedf
+index 0000000..d51f3f6
 --- /dev/null
 +++ b/packages/base-driver/lib/protocol/mcloud-stf.ts
 @@ -0,0 +1,192 @@
@@ -1477,7 +1479,7 @@ index 0000000..ee3aedf
 +import https from 'node:https';
 +import tls from 'node:tls';
 +import type {Duplex} from 'node:stream';
-+import log from '../basedriver/logger';
++import {log} from '../basedriver/logger';
 +
 +const PIN = /^[A-Za-z0-9+/]{43}=$/;
 +export const STF_TIMEOUT_MS = 30000;
@@ -1653,19 +1655,31 @@ index 0000000..ee3aedf
 +  }).finally(() => agent.destroy());
 +}
 diff --git a/packages/base-driver/lib/protocol/protocol.ts b/packages/base-driver/lib/protocol/protocol.ts
-index 02822a2..9006094 100644
+index 166641e..db5cfc6 100644
 --- a/packages/base-driver/lib/protocol/protocol.ts
 +++ b/packages/base-driver/lib/protocol/protocol.ts
-@@ -16,6 +16,8 @@ import {MAX_LOG_BODY_LENGTH, PROTOCOLS, DEFAULT_BASE_PATH} from '../constants';
- import {isW3cCaps} from '../helpers/capabilities';
- import log from '../basedriver/logger';
- import { generateDriverLogPrefix } from '../basedriver/helpers';
-+import { toError } from '../basedriver/mcloud-utils';
-+import { stfRequest } from './mcloud-stf';
- import type { Core, AppiumLogger, PayloadParams, MethodMap, Driver, DriverMethodDef } from '@appium/types';
- import type { BaseDriver } from '../basedriver/driver';
- import type { Request, Response, Application } from 'express';
-@@ -406,6 +408,10 @@ function buildHandler(
+@@ -21,6 +21,8 @@ import {
+ import {ensureW3cResponse, formatResponseValue} from './helpers';
+ import {METHOD_MAP, NO_SESSION_ID_COMMANDS} from './routes';
+ import {validators} from './validators';
++import {toError} from '../basedriver/mcloud-utils';
++import {stfRequest} from './mcloud-stf';
+ 
+ export const CREATE_SESSION_COMMAND = 'createSession';
+ export const DELETE_SESSION_COMMAND = 'deleteSession';
+@@ -455,6 +457,11 @@ function buildHandler(
+         currentProtocol = determineProtocol(makeArgs(req.params, jsonObj, spec.payloadParams || {}));
+       }
+ 
++      // [MCLOUD] the status checks of mcloud-grid have an optional body: a GET without one has no parsed body
++      if (jsonObj === undefined && ['getStatusWDA', 'getStatusADB'].includes(spec.command)) {
++        jsonObj = {};
++      }
++
+       // ensure that the json payload conforms to the spec
+       if (spec.payloadParams) {
+         checkParams(spec.payloadParams, jsonObj, currentProtocol);
+@@ -485,6 +492,10 @@ function buildHandler(
          args.push({reqForProxy: req});
        }
  
@@ -1676,9 +1690,9 @@ index 02822a2..9006094 100644
        driverRes = await (driver as BaseDriver<any>).executeCommand(spec.command, ...args);
  
        // Get the protocol after executeCommand
-@@ -473,7 +479,142 @@ function buildHandler(
+@@ -544,7 +555,142 @@ function buildHandler(
              length: MAX_LOG_BODY_LENGTH,
-           })}`
+           })}`,
        );
 -    } catch (err) {
 +    } catch (caughtErr) {
@@ -1686,14 +1700,14 @@ index 02822a2..9006094 100644
 +      const err: any = toError(caughtErr);
 +      // [MCLOUD] the session of the request; a failed creation has none yet: the one BaseDriver.createSession set
 +      // (process.env.sessionId is shared by the sessions, so it is used for the creation only)
-+      const errSessionId = req.params.sessionId || newSessionId
++      const errSessionId = sessionId || newSessionId
 +        || (spec.command === 'createSession' ? process.env.sessionId : undefined);
 +      // token: string - the node token of the host (NODE_REGISTRATION_TOKEN), or else the access token of an admin
 +      //   of STF (STF_AUTH_TOKEN, for an STF without PUT /nodes/self/devices)
 +      // udid: string -  unique id of device
 +      // note: string - comment with error for device which would shows in stf
 +      // status: string - new status for device if null, update only note
-+      async function updateDevice(token, udid, note?: string, status?: string) {
++      async function updateDevice(token: string | undefined, udid: string | undefined, note?: string, status?: string) {
 +        // skip without the STF settings: a token, DEVICE_UDID and STF_API_URL
 +        if (!token || !udid || !process.env.STF_API_URL) {
 +          return;
@@ -1725,11 +1739,11 @@ index 02822a2..9006094 100644
 +          }
 +
 +          const responseData = response.json;
-+          getLogger(driver, req.params.sessionId || newSessionId).info('[MCLOUD] Successful response: ', responseData);
++          getLogger(driver, sessionId || newSessionId).info('[MCLOUD] Successful response: ', responseData);
 +
 +          return responseData;
 +        } catch (error) {
-+          getLogger(driver, req.params.sessionId || newSessionId).error('[MCLOUD] Request error: ', error.message);
++          getLogger(driver, sessionId || newSessionId).error('[MCLOUD] Request error: ', toError(error).message);
 +          throw error;
 +        }
 +      }
@@ -1739,7 +1753,7 @@ index 02822a2..9006094 100644
 +
 +      // handling error with Cannot find any free port in range
 +      if (err.message.toLowerCase().includes('cannot find any free port in range')) {
-+        getLogger(driver, req.params.sessionId || newSessionId).info(`[MCLOUD] Cannot find any free port in range. Error message: ${err.message} Appium exit with code 1.`);
++        getLogger(driver, sessionId || newSessionId).info(`[MCLOUD] Cannot find any free port in range. Error message: ${err.message} Appium exit with code 1.`);
 +        // Exiting with code 1 to indicate an error
 +        process.exit(1);
 +      }
@@ -1749,67 +1763,67 @@ index 02822a2..9006094 100644
 +      // NO_MATCHING_ABIS, no signature): a broken build marked every device it got Unhealthy, it only gets a note.
 +      const lowerMessage = err.message.toLowerCase();
 +      if (lowerMessage.includes('no space left on device') || lowerMessage.includes('install_failed_insufficient_storage')) {
-+        getLogger(driver, req.params.sessionId || newSessionId).info(`[MCLOUD] [BaseDriver] No space left on the host or the device. Error message:${err.message}. Device is Unhealthy.`);
++        getLogger(driver, sessionId || newSessionId).info(`[MCLOUD] [BaseDriver] No space left on the host or the device. Error message:${err.message}. Device is Unhealthy.`);
 +        try {
 +          await updateDevice(token, udid, err.message, 'Unhealthy'); // device status will change to Unhealthy
-+          getLogger(driver, req.params.sessionId || newSessionId).info(`[MCLOUD] Devices status for device with UDID ${udid} changed to Unhealthy!`);
++          getLogger(driver, sessionId || newSessionId).info(`[MCLOUD] Devices status for device with UDID ${udid} changed to Unhealthy!`);
 +        } catch (error) {
-+          getLogger(driver, req.params.sessionId || newSessionId).error(`[MCLOUD] Error occurred during making device with UDID ${udid} Unhealthy. Error: ${error}.`);
++          getLogger(driver, sessionId || newSessionId).error(`[MCLOUD] Error occurred during making device with UDID ${udid} Unhealthy. Error: ${error}.`);
 +        }
 +      } else if (lowerMessage.includes('adb: failed to install')) {
-+        getLogger(driver, req.params.sessionId || newSessionId).info(`[MCLOUD] [BaseDriver] The application was not installed, the device stays as it is. Error message:${err.message}.`);
++        getLogger(driver, sessionId || newSessionId).info(`[MCLOUD] [BaseDriver] The application was not installed, the device stays as it is. Error message:${err.message}.`);
 +        try {
 +          await updateDevice(token, udid, err.message); // device status will not change
-+          getLogger(driver, req.params.sessionId || newSessionId).info(`[MCLOUD] Comment with Error details added in STF for device with UDID ${udid}.`);
++          getLogger(driver, sessionId || newSessionId).info(`[MCLOUD] Comment with Error details added in STF for device with UDID ${udid}.`);
 +        } catch (error) {
-+          getLogger(driver, req.params.sessionId || newSessionId).error(`[MCLOUD] Error occurred while adding comment for device with UDID in STF ${udid}. Error: ${error}.`);
++          getLogger(driver, sessionId || newSessionId).error(`[MCLOUD] Error occurred while adding comment for device with UDID in STF ${udid}. Error: ${error}.`);
 +        }
 +      }
 +
 +      // Check if the error 'socket hang up' occurred and do exit 0
 +      if (err.message.toLowerCase().includes('socket hang up') && err.message.toLowerCase().includes('could not proxy command to the remote server')) {
-+        getLogger(driver, req.params.sessionId || newSessionId).info(`[MCLOUD] [BaseDriver] Proxy command error. Error message:${err.message}.`);
++        getLogger(driver, sessionId || newSessionId).info(`[MCLOUD] [BaseDriver] Proxy command error. Error message:${err.message}.`);
 +        // process.exit(0);
 +        try {
 +          await updateDevice(token, udid, err.message); // device status will not change
-+          getLogger(driver, req.params.sessionId || newSessionId).info(`[MCLOUD] Comment with Error details added in STF for device with UDID ${udid}.`);
++          getLogger(driver, sessionId || newSessionId).info(`[MCLOUD] Comment with Error details added in STF for device with UDID ${udid}.`);
 +        } catch (error) {
-+          getLogger(driver, req.params.sessionId || newSessionId).error(`[MCLOUD] Error occurred during making device with UDID ${udid} Unhealthy. Error: ${error}.`);
++          getLogger(driver, sessionId || newSessionId).error(`[MCLOUD] Error occurred during making device with UDID ${udid} Unhealthy. Error: ${error}.`);
 +        }
 +      }
 +
 +      // Check if the error 'device setup is not yet complete' occurred and do exit 1
 +      if (err.message.toLowerCase().includes('device setup is not yet complete')) {
-+        getLogger(driver, req.params.sessionId || newSessionId).info(`[MCLOUD] [BaseDriver] Device setup error. Error message:${err.message}. Device is Unhealthy.`);
++        getLogger(driver, sessionId || newSessionId).info(`[MCLOUD] [BaseDriver] Device setup error. Error message:${err.message}. Device is Unhealthy.`);
 +        // process.exit(0);
 +        try {
 +          await updateDevice(token, udid, err.message, 'Unhealthy'); // device status will change to Unhealthy
-+          getLogger(driver, req.params.sessionId || newSessionId).info(`[MCLOUD] Devices status for device with UDID ${udid} changed to Unhealthy and error details have been added to the note.`);
++          getLogger(driver, sessionId || newSessionId).info(`[MCLOUD] Devices status for device with UDID ${udid} changed to Unhealthy and error details have been added to the note.`);
 +        } catch (error) {
-+          getLogger(driver, req.params.sessionId || newSessionId).error(`[MCLOUD] Error occurred during making device with UDID ${udid} Unhealthy. Error: ${error}.`);
++          getLogger(driver, sessionId || newSessionId).error(`[MCLOUD] Error occurred during making device with UDID ${udid} Unhealthy. Error: ${error}.`);
 +        }
 +      }
 +
 +       // Check if the error is related to executing the 'am' shell command and do exit code 0
 +      if (err.message.toLowerCase().includes("cannot execute the 'am' shell command")) {
-+        getLogger(driver, req.params.sessionId || newSessionId).info(`[MCLOUD] [BaseDriver] Execute 'am' shell error. Error message:${err.message}. Device is Unhealthy.`);
++        getLogger(driver, sessionId || newSessionId).info(`[MCLOUD] [BaseDriver] Execute 'am' shell error. Error message:${err.message}. Device is Unhealthy.`);
 +        // process.exit(0);
 +        try {
 +          await updateDevice(token, udid, err.message, 'Unhealthy'); // device status will change to Unhealthy
-+          getLogger(driver, req.params.sessionId || newSessionId).info(`[MCLOUD] Devices status for device with UDID ${udid} changed to Unhealthy and error details have been added to the note.`);
++          getLogger(driver, sessionId || newSessionId).info(`[MCLOUD] Devices status for device with UDID ${udid} changed to Unhealthy and error details have been added to the note.`);
 +        } catch (error) {
-+          getLogger(driver, req.params.sessionId || newSessionId).error(`[MCLOUD] Error occurred during making device with UDID ${udid} Unhealthy. Error: ${error}.`);
++          getLogger(driver, sessionId || newSessionId).error(`[MCLOUD] Error occurred during making device with UDID ${udid} Unhealthy. Error: ${error}.`);
 +        }
 +      }
 +
 +      if (err.message.toLowerCase().includes('the session identified by') && err.message.toLowerCase().includes('is not known')) {
-+        getLogger(driver, req.params.sessionId || newSessionId).error(`[MCLOUD] [BaseDriver] Got error: the session identified by [[[--udid ${process.env.DEVICE_UDID} --name ${process.env.DEVICE_NAME} --sessionId ${errSessionId}]]] is not known. Error message: ${err.message}. Exit code 0.`);
++        getLogger(driver, sessionId || newSessionId).error(`[MCLOUD] [BaseDriver] Got error: the session identified by [[[--udid ${process.env.DEVICE_UDID} --name ${process.env.DEVICE_NAME} --sessionId ${errSessionId}]]] is not known. Error message: ${err.message}. Exit code 0.`);
 +        // process.exit(0);
 +        try {
 +          await updateDevice(token, udid, err.message); // device status will not change
-+          getLogger(driver, req.params.sessionId || newSessionId).info(`[MCLOUD] Comment with Error details added in STF for device with UDID ${udid}.`);
++          getLogger(driver, sessionId || newSessionId).info(`[MCLOUD] Comment with Error details added in STF for device with UDID ${udid}.`);
 +        } catch (error) {
-+          getLogger(driver, req.params.sessionId || newSessionId).error(`[MCLOUD] Error occurred while adding comment for device with UDID in STF ${udid}. Error: ${error}.`);
++          getLogger(driver, sessionId || newSessionId).error(`[MCLOUD] Error occurred while adding comment for device with UDID in STF ${udid}. Error: ${error}.`);
 +        }
 +      }
 +
@@ -1819,27 +1833,32 @@ index 02822a2..9006094 100644
 +      }
        // if anything goes wrong, figure out what our response should be
        // based on the type of error that we encountered
-       let actualErr;
-diff --git a/packages/base-driver/lib/protocol/routes.js b/packages/base-driver/lib/protocol/routes.js
-index 2cbe100..5a82d4b 100644
---- a/packages/base-driver/lib/protocol/routes.js
-+++ b/packages/base-driver/lib/protocol/routes.js
-@@ -34,6 +34,12 @@ export const METHOD_MAP = /** @type {const} */ ({
-   '/status': {
-     GET: {command: 'getStatus'},
-   },
-+  '/status-wda': {
-+    GET: {command: 'getStatusWDA', payloadParams: {optional: ['exitCode'], makeArgs: (jsonObj) => [jsonObj?.exitCode]}}
-+  },
-+  '/status-adb': {
-+    GET: {command: 'getStatusADB', payloadParams: {optional: ['exitCode'], makeArgs: (jsonObj) => [jsonObj?.exitCode]}}
-+  },
-   '/session/:sessionId/timeouts': {
-     GET: {command: 'getTimeouts'},
-     POST: {
-@@ -637,4 +643,4 @@ function toCommandNameCacheKey(endpoint, method) {
+       let actualErr: Error;
+diff --git a/packages/base-driver/lib/protocol/routes/index.ts b/packages/base-driver/lib/protocol/routes/index.ts
+index 381ff58..85bf529 100644
+--- a/packages/base-driver/lib/protocol/routes/index.ts
++++ b/packages/base-driver/lib/protocol/routes/index.ts
+@@ -91,4 +91,4 @@ function toCommandNameCacheKey(endpoint: string, method?: string): string {
  }
  
  // driver commands that do not require a session to already exist
 -export const NO_SESSION_ID_COMMANDS = ['createSession', 'getStatus', 'getAppiumSessions'];
 +export const NO_SESSION_ID_COMMANDS = ['createSession', 'getStatus', 'getAppiumSessions', 'getStatusWDA', 'getStatusADB'];
+diff --git a/packages/base-driver/lib/protocol/routes/w3c.ts b/packages/base-driver/lib/protocol/routes/w3c.ts
+index 92c8bd2..d4589f5 100644
+--- a/packages/base-driver/lib/protocol/routes/w3c.ts
++++ b/packages/base-driver/lib/protocol/routes/w3c.ts
+@@ -26,6 +26,13 @@ export const W3C_ROUTES = {
+   '/status': {
+     GET: {command: 'getStatus'},
+   },
++  // Fork (Zebrunner): the device status checks of mcloud-grid
++  '/status-wda': {
++    GET: {command: 'getStatusWDA', payloadParams: {optional: ['exitCode'], makeArgs: (jsonObj: any) => [jsonObj?.exitCode]}},
++  },
++  '/status-adb': {
++    GET: {command: 'getStatusADB', payloadParams: {optional: ['exitCode'], makeArgs: (jsonObj: any) => [jsonObj?.exitCode]}},
++  },
+ 
+   // Timeouts
+   '/session/:sessionId/timeouts': {

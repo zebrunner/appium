@@ -11,7 +11,7 @@
 set -euo pipefail
 
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
-NODE_IMAGE="${NODE_IMAGE:-node:22}"
+NODE_IMAGE="${NODE_IMAGE:-node:26}"
 TARGET="$REPO/files/patch"
 OUT=""
 if [[ "${1:-}" == "--out" && -n "${2:-}" ]]; then

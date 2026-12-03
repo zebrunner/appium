@@ -54,9 +54,10 @@ for kind in ["devDependencies" if "devDependencies" in pkg else "dependencies"]:
             print(name, spec)
 ')"
   # the modules with install scripts, which npm ci of the Dockerfile does not run: the root (the postinstall of Appium
-  # installs the extensions of an npm option), sharp and appium-ios-tuntap (prebuilt binaries, checked in the image)
+  # installs the extensions of an npm option), sharp and appium-ios-tuntap (prebuilt binaries, checked in the image),
+  # @appium/coresim of the XCUITest driver (the addon of CoreSimulator of macOS, its install script does nothing on Linux)
   check "${dir}: only the known modules have install scripts" "" "$(lock_check "$dir" '
-known = {"sharp", "appium-ios-tuntap"}
+known = {"sharp", "appium-ios-tuntap", "@appium/coresim"}
 for path, entry in packages.items():
     if path and entry.get("hasInstallScript") and path.rsplit("node_modules/", 1)[-1] not in known:
         print(path)
@@ -64,8 +65,29 @@ for path, entry in packages.items():
 done
 check "files/npm/appium: package.json is the one of Appium with devDependencies" "appium" \
   "$(jq -r 'select(.devDependencies and (.dependencies | length) > 0) | .name' files/npm/appium/package.json)"
-check "the Playwright driver is a local devDependency of APPIUM_HOME" "file:../../../../opt/playwright/driver" \
+check "the Playwright driver is a local devDependency of APPIUM_HOME" "file:../../../../../opt/playwright/driver" \
   "$(jq -r '.devDependencies["appium-mcloud-playwright-driver"]' files/npm/appium/package.json)"
+# the overrides (scripts/npm-locks.sh): a dependency of Appium is overridden by its reference, so the Dockerfile finds
+# the package.json of Appium of the base image but the referenced versions
+check "files/npm/appium: the overridden dependencies of Appium are overridden by their reference" "" \
+  "$(jq -r '.dependencies as $d | (.overrides // {}) | to_entries[] | select(.key | in($d)) | select(.value != "$" + .key) |
+    .key' files/npm/appium/package.json)"
+for dir in files/npm/appium files/npm/images; do
+  check "${dir}: every module of the overrides has its version in the lockfile" "" "$(lock_check "$dir" '
+deps = {**pkg.get("dependencies", {}), **pkg.get("devDependencies", {})}
+for name, spec in pkg.get("overrides", {}).items():
+    version = deps.get(spec[1:]) if spec.startswith("$") else spec
+    for path, entry in packages.items():
+        if path.rsplit("node_modules/", 1)[-1] == name and entry.get("version") != version:
+            print(path, entry.get("version"), "is not", version)
+')"
+done
+check "files/npm/appium: no module of the npm-shrinkwrap.json of a driver, no bundled copy of an overridden module" "" \
+  "$(lock_check files/npm/appium '
+for path, entry in packages.items():
+    if entry.get("hasShrinkwrap") or (entry.get("inBundle") and path.rsplit("node_modules/", 1)[-1] in pkg["overrides"]):
+        print(path)
+')"
 
 section "Dockerfile"
 check "no npm install, driver or plugin install without a lockfile" "" \

@@ -1,4 +1,4 @@
-// The grid registration of the patched appium (build/lib/grid-register.js): every registerCycle the node asks the hub
+// The grid registration of the patched appium (build/lib/bootstrap/grid-v3-register.js): every registerCycle the node asks the hub
 // whether it is registered and registers again otherwise; the hub ends the active session of a node that registers
 // again (PROXY_REREGISTRATION), so a slow or unavailable hub must keep the registration. A refused registration is
 // logged with the reason of the hub and a hint, the same reason once in 10 minutes
@@ -9,10 +9,10 @@ import path from 'node:path';
 import {listen, sleep} from './common.mjs';
 
 const require = createRequire(import.meta.url);
-const gridRegister = require(path.join(process.env.APPIUM_HOME, 'build/lib/grid-register.js'));
+const gridRegister = require(path.join(process.env.APPIUM_HOME, 'build/lib/bootstrap/grid-v3-register.js'));
 const registerNode = gridRegister.default;
 const {registrationFailureReason, registrationFailureHint} = gridRegister;
-const logger = require(path.join(process.env.APPIUM_HOME, 'build/lib/logger.js')).default;
+const logger = require(path.join(process.env.APPIUM_HOME, 'build/lib/logger.js')).log;
 
 const CYCLE = 5000;
 
@@ -123,8 +123,8 @@ describe('the registration requests', () => {
   });
 
   test('the registration request has a timeout: a hub that does not answer does not hold it forever', async () => {
-    // the axios of grid-register.js
-    const axios = createRequire(path.join(process.env.APPIUM_HOME, 'build/lib/grid-register.js'))('axios');
+    // the axios of grid-v3-register.js
+    const axios = createRequire(path.join(process.env.APPIUM_HOME, 'build/lib/bootstrap/grid-v3-register.js'))('axios');
     const sent = [];
     const interceptor = axios.interceptors.request.use((config) => {
       sent.push(config);

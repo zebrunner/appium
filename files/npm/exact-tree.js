@@ -1,8 +1,8 @@
 'use strict';
 // Makes the node_modules of a project exactly its package-lock.json after `npm ci` of the image build. npm ci installs
-// the whole npm-shrinkwrap.json of a package, also the modules the lockfile left out (the copy of Appium and the
-// optional appium-ios-remotexpc of the shrinkwraps of the drivers): those are removed. A module of another version than
-// its lockfile entry, or a missing one that is not optional, fails the build.
+// the whole npm-shrinkwrap.json and the bundled dependencies of a package, also the modules the lockfile left out (the
+// bundled copies of the modules the image overrides, see scripts/npm-locks.sh): those are removed. A module of another
+// version than its lockfile entry, or a missing one that is not optional, fails the build.
 //
 // Usage: node exact-tree.js <project dir>
 

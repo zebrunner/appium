@@ -21,24 +21,24 @@ Feel free to support the development with a [**donation**](https://www.paypal.co
 
 | Component | Version |
 | --- | --- |
-| Base image | `appium/appium:v3.1.1-p0` (Appium 3.1.1), pinned by its digest |
-| UiAutomator2 driver | 6.7.15 |
-| XCUITest driver | 10.18.2 |
+| Base image | `appium/appium:v3.9.1-p1` (Appium 3.9.1, Node.js 26), pinned by its digest |
+| UiAutomator2 driver | 8.7.3 |
+| XCUITest driver | 10.43.1 |
 | appium-ios-remotexpc (XCUITest, iOS 18+) | 0.45.2 |
-| images plugin, `appium-image` stage | 4.1.0 (with sharp 0.34.5) |
-| Playwright driver (`files/playwright`) | playwright-core 1.65.0, see [Playwright](#playwright) |
+| images plugin, `appium-image` stage | 5.0.2 (with sharp 0.35.6) |
+| Playwright driver (`files/playwright`) | playwright-core 1.65.2, see [Playwright](#playwright) |
 
 The Appium base driver is patched for MCloud (`files/patch`): recording markers, the shared application storage, the device status endpoints and the STF device updates.
 
-The npm modules are installed from lockfiles, each package checked against the integrity of its lockfile entry (`npm ci`), without their install scripts (sharp and the tun/tap module of appium-ios-remotexpc have prebuilt binaries) and nothing else: the build removes the modules npm adds from the `npm-shrinkwrap.json` of a driver that the lockfile leaves out (`files/npm/exact-tree.js`) and stops on a module of another version.
+The npm modules are installed from lockfiles, each package checked against the integrity of its lockfile entry (`npm ci`), without their install scripts (sharp and the tun/tap module of appium-ios-remotexpc have prebuilt binaries) and nothing else: the build removes the modules a driver bundles that the lockfile leaves out (`files/npm/exact-tree.js`) and stops on a module of another version. The `overrides` of the lockfiles (`files/npm/appium`, `files/npm/images`) give the modules with a known vulnerability the version with its fix. npm overrides neither the modules of the `npm-shrinkwrap.json` of a driver nor the modules a driver bundles, so `scripts/npm-locks.sh` resolves the modules of a driver with a shrinkwrap again from the ranges of the driver (the newest versions, as for a driver without one) and leaves the bundled copies of the overridden modules out of the lockfile: the driver uses the fixed module of `APPIUM_HOME`.
 
 | Lockfile | Modules |
 | --- | --- |
-| `files/npm/appium` | `APPIUM_HOME`: the `package.json` of Appium of the base image with the drivers, appium-ios-remotexpc and the Playwright driver (a link) as `devDependencies` |
+| `files/npm/appium` | `APPIUM_HOME`: the `package.json` of Appium of the base image with the drivers, appium-ios-remotexpc, the Playwright driver (a link) and the fixed glob and minimatch of the bundles of the drivers as `devDependencies`, and the `overrides` |
 | `files/playwright` | the Playwright driver |
 | `files/npm/images` | the images plugin and sharp of the `appium-image` stage (`/opt/appium-extra`, the plugin is linked into `APPIUM_HOME`) |
 
-A new version of a module is set in its `package.json`, then `make npm-locks` (`scripts/npm-locks.sh`, needs docker) writes the lockfiles in the base image: the modules of Appium of the base image keep their versions (the patch is built for them), the others get the newest versions their dependents allow. A new base image needs it too: the build stops when `files/npm/appium/package.json` is not the one of its Appium.
+A new version of a module is set in its `package.json`, then `make npm-locks` (`scripts/npm-locks.sh`, needs docker) writes the lockfiles in the base image: the modules of Appium of the base image keep their versions (the patch is built for them) but the overridden ones, the others get the newest versions their dependents allow. A new base image needs it too: the build stops when `files/npm/appium/package.json` is not the one of its Appium.
 
 ## Build
 
@@ -284,7 +284,7 @@ A registered node whose token STF rejects later (the node is revoked or joined a
 
 ## Patch local appium
 
-- Clone Zebrunner Appium and copy the patched files into Appium 3.1.1:
+- Clone Zebrunner Appium and copy the patched files into Appium 3.9.1:
 
   ```bash
   git clone https://github.com/zebrunner/appium.git
@@ -293,7 +293,7 @@ A registered node whose token STF rejects later (the node is revoked or joined a
   cp -R -v ./files/patch/node_modules ./files/patch/build "${APPIUM_HOME}/"
   ```
 
-  `files/patch/appium-3_1_1.diff` is the same patch for the Appium sources.
+  `files/patch/appium-3_9_1.diff` is the same patch for the Appium sources.
 
 ### Change the patch
 
@@ -318,7 +318,7 @@ The patch is kept twice: `files/patch/appium-<version>.diff` for the Appium sour
 | `make image` | the image build and contents, the assumptions on the base image that a new release may break (where Appium is, the entrypoint as PID 1, the user, the Node of the patch build, the base driver version and files the patch replaces, the modules of the lockfile installed, the drivers and plugins using the patched base driver and supporting the Appium version, the default capabilities known to the drivers, the insecure features and the minimum Android of the drivers), the Android and iOS modules and the healthcheck with a fake adb and WDA, Appium startup with the env vars of the image and of mcloud-agent, `RECORD_ARTIFACTS=false`, an invalid configuration (exit `0`), shutdown (also during the startup), the `appium-image` stage with its plugin | Docker |
 | `make patch` | the Appium patch inside the image with `node --test` (`tests/patch/*.test.mjs`): recording markers, `/status-wda`, `/status-adb`, STF device updates and the TLS of the STF API (the pinned key, the verified certificate), the shared app storage, the grid registration of a slow hub and the logged reasons of a refused one | Docker |
 | `make e2e` | iOS (also wireless) and Android containers with the mcloud-agent settings and a fake device (`tests/fixtures/fake-device.js`): startup, health, usbmuxd and adb forwarding, video recording and the shared artifacts of sessions (back-to-back and overlapping ones, a static screen of WDA, the screenshot as the first frame, the watchdog), `docker stop`, the exit code 101 of mcloud-grid (the recording of an active session is shared) | Docker |
-| `make patch-sync` | the js files of the patch are the build of the patch diff (Appium sources of the base image version, built in `node:22`) | Docker |
+| `make patch-sync` | the js files of the patch are the build of the patch diff (Appium sources of the base image version, built in `node:26`) | Docker |
 
 The docker tests build the image once as `zbr-appium:test` (`IMAGE` overrides the tag, `REBUILD=true` forces a new build, `SKIP_BUILD=true` skips the build of `make image`). CI builds it once in the job `build` and runs `make image`, `make patch` and `make e2e` in parallel on it (the jobs `docker (image)`, `docker (patch)`, `docker (e2e)`). The image is amd64 only, so on Apple silicon it runs emulated and the docker tests take a while. With `JUNIT_DIR` set the results are also written as JUnit XML.
 
