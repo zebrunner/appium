@@ -1,8 +1,9 @@
 # check=skip=SecretsUsedInArgOrEnv
 # STF_AUTH_TOKEN is declared empty as documentation of the supported env vars; the real value is passed at runtime
-# The base image by its tag and its digest (the tag documents the release, the digest pins its content); a new release
-# needs the patch of files/patch ported and the npm lockfiles written again (scripts/npm-locks.sh)
-FROM appium/appium:v3.1.1-p0@sha256:0effd2bd4f29e9a6d1347c7b70051eb576722d282f2f9dde4bb2f0fa7daf3503 AS base
+# The base image by its tag and its digest (the tag documents the release, the digest pins its content: the one of its
+# linux/amd64 image, so a build of another platform stops below with the reason); a new release needs the patch of
+# files/patch ported and the npm lockfiles written again (scripts/npm-locks.sh)
+FROM appium/appium:v3.9.1-p1@sha256:56a223770abc38e64c16a020f8141a27e6440f8172a7b0ffe05b603c16857983 AS base
 
 # The base image is linux/amd64 only (Android platform-tools, OpenJDK path): another platform would build
 # an image with amd64 binaries, so the build stops
@@ -27,7 +28,7 @@ FROM scratch AS appium
 # hadolint ignore=DL3067
 COPY --from=base / /
 ENV PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/opt/android/platform-tools:/opt/android/build-tools \
-    JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64 \
+    JAVA_HOME=/usr/lib/jvm/java-25-openjdk-amd64 \
     ANDROID_HOME=/opt/android \
     TZ=UTC
 WORKDIR /home/androidusr
@@ -43,15 +44,15 @@ RUN export DEBIAN_FRONTEND=noninteractive && \
     apt-get update && \
     apt-get -y install --no-install-recommends \
         iputils-ping nano jq telnet netcat-traditional curl ffmpeg \
-        libimobiledevice-utils libimobiledevice6 socat inotify-tools openssh-client fonts-dejavu-core && \
-    # androidusr of the base image is a sudoer without a password: the user of Appium gets no root
+        libimobiledevice-utils libimobiledevice-1.0-6 socat inotify-tools openssh-client fonts-dejavu-core && \
+    # androidusr of a base image may be a sudoer without a password: the user of Appium gets no root
     export SUDO_FORCE_REMOVE=yes && apt-get -y purge sudo && \
-    gpasswd -d androidusr sudo && \
+    case " $(id -nG androidusr) " in *" sudo "*) gpasswd -d androidusr sudo ;; esac && \
     rm -rf /var/lib/apt/lists/*
 
 # The Appium of the base image: the drivers are installed and the patch is copied into APPIUM_HOME (the base
 # image keeps its own drivers in ~/.appium); a new base image may move Appium, tests/image_test.sh checks it
-ENV APPIUM_HOME=/usr/lib/node_modules/appium
+ENV APPIUM_HOME=/usr/local/lib/node_modules/appium
 RUN appium_dir="$(dirname "$(readlink -f "$(command -v appium)")")" && \
     if [ "${appium_dir}" != "${APPIUM_HOME}" ]; then \
       echo "[error] APPIUM_HOME is ${APPIUM_HOME} but the Appium of the base image is in ${appium_dir}" >&2; \
@@ -69,18 +70,26 @@ COPY --chown=androidusr:androidusr files/playwright/package.json files/playwrigh
 
 # The drivers and the modules of APPIUM_HOME exactly as files/npm/appium has them (scripts/npm-locks.sh writes its
 # lockfile): its package.json is the one of Appium of the base image (a base image of another Appium stops the build)
-# with the drivers as devDependencies, and npm ci checks every package against the integrity of the lockfile. No
-# install scripts run: sharp and the tun/tap module of appium-ios-remotexpc have prebuilt binaries, the postinstall of
-# Appium installs the extensions of an npm option not given. No peer dependencies: the peer of the extensions is the
-# Appium of APPIUM_HOME, linked into them as `appium driver install` does. npm ci also installs the modules of the
-# npm-shrinkwrap.json of a driver the lockfile leaves out (its copy of Appium, the optional appium-ios-remotexpc of the
-# XCUITest driver), files/npm/exact-tree.js removes them. appium-ios-remotexpc of the devDependencies is the module of
-# the XCUITest driver for the devices of iOS 18 and newer (the crash reports, AFC, ...), the driver finds it in
-# APPIUM_HOME. The npm cache of the install is not kept in the layer.
+# with the drivers as devDependencies and the overrides of the modules with a security fix (a dependency of Appium
+# overridden by its reference, "ws": "$ws", has another version), and npm ci checks every package against the
+# integrity of the lockfile. No install scripts run: sharp and the tun/tap module of appium-ios-remotexpc have
+# prebuilt binaries, the postinstall of Appium installs the extensions of an npm option not given. No peer
+# dependencies: the peer of the extensions is the Appium of APPIUM_HOME, linked into them as `appium driver install`
+# does. npm ci also installs the modules a driver bundles that the lockfile leaves out (the bundled copies of the
+# overridden modules: npm does not override them), files/npm/exact-tree.js removes them and the driver uses the module
+# of APPIUM_HOME. appium-ios-remotexpc of the devDependencies is the module of the XCUITest driver for the devices of
+# iOS 18 and newer (the crash reports, AFC, ...), the driver finds it in APPIUM_HOME. The npm cache of the install is
+# not kept in the layer.
 RUN --mount=type=bind,source=files/npm,target=/tmp/npm \
     node -e "const fs = require('node:fs'); \
       const base = JSON.parse(fs.readFileSync(process.env.APPIUM_HOME + '/package.json', 'utf8')); \
-      const {devDependencies, ...pkg} = JSON.parse(fs.readFileSync('/tmp/npm/appium/package.json', 'utf8')); \
+      const npmPkg = JSON.parse(fs.readFileSync('/tmp/npm/appium/package.json', 'utf8')); \
+      const {devDependencies, overrides = {}, ...pkg} = npmPkg; \
+      for (const name of Object.keys(overrides)) { \
+        if (overrides[name] === '$' + name && name in base.dependencies) { \
+          pkg.dependencies[name] = base.dependencies[name]; \
+        } \
+      } \
       if (JSON.stringify(pkg) !== JSON.stringify(base)) { \
         console.error('[error] files/npm/appium/package.json is not the one of Appium ' + base.version + \
           ' of the base image: run scripts/npm-locks.sh'); \

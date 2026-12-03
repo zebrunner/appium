@@ -9,7 +9,7 @@ export LOG_DIR="$WORK/log" APPIUM_PORT=4723 APPIUM_HOME="$WORK/appium" STF_PROVI
   SELENIUM_HOST=hub SELENIUM_PORT=4444 DEVICE_LOCATION="farm 1, shelf 2" IMAGE_VERSION=3.2 RECORDING_CAPS_WAIT_SEC=2 \
   LOGGER_LEVEL=INFO RECORDING_INFO_DIR="$WORK"
 mkdir -p "$LOG_DIR" "$APPIUM_HOME"
-echo '{"name": "appium", "version": "3.1.1"}' > "${APPIUM_HOME}/package.json"
+echo '{"name": "appium", "version": "3.9.1"}' > "${APPIUM_HOME}/package.json"
 PATH="${WORK}/bin:${PATH}"
 # shellcheck source=../files/util/logger.sh
 source files/util/logger.sh
@@ -44,7 +44,7 @@ check "the device, the OS and the node" "Pixel_9|51160DLAQ008LF|android|15|10.0.
 check "the model and the API level from adb" "Google Pixel 9|35" "$(info "$id" model)|$(info "$id" api)"
 check "the test is the first capability set of RECORDING_TEST_CAPS" "Login smoke" "$(info "$id" test)"
 check "the app and its installed version" "com.example.app|26.46.0" "$(info "$id" appPackage)|$(info "$id" appVersion)"
-check "the location and the image with the Appium version" "farm 1, shelf 2|3.2 (Appium 3.1.1)" "$(info "$id" location)|$(info "$id" image)"
+check "the location and the image with the Appium version" "farm 1, shelf 2|3.2 (Appium 3.9.1)" "$(info "$id" location)|$(info "$id" image)"
 check_contains "the start in UTC" "$(date -u +'%Y-%m-%d')" "$(info "$id" started)"
 
 section "the details of an iOS session"
@@ -76,7 +76,7 @@ platformVersion=15
 deviceName=Pixel_9
 udid=51160DLAQ008LF
 node=10.0.0.5:4723
-image=3.2 (Appium 3.1.1)
+image=3.2 (Appium 3.9.1)
 model=Google Pixel 9
 api=35
 appPackage=com.example.app
@@ -91,7 +91,7 @@ UDID|51160DLAQ008LF
 Started|2026-11-12 16:43:10 UTC
 Ended|2026-11-12 16:43:20 UTC (00:00:10)
 Node|10.0.0.5:4723
-Image|3.2 (Appium 3.1.1)" "$(cardLines "$file" "2026-11-12 16:43:20" "00:00:10")"
+Image|3.2 (Appium 3.9.1)" "$(cardLines "$file" "2026-11-12 16:43:20" "00:00:10")"
 check "an iOS tablet and a tvOS device" "OS|iOS 18.6 OS|tvOS 26.0" \
   "$(printf 'platform=ios\nplatformVersion=18.6\ndeviceType=Tablet\n' > "$file" && cardLines "$file" | grep '^OS') $(printf 'platform=ios\nplatformVersion=26.0\ndeviceType=tvOS\n' > "$file" && cardLines "$file" | grep '^OS')"
 check "a Java test name is wrapped after its dots, then before a capital letter" "com.example.tests.diary.DiaryTest.

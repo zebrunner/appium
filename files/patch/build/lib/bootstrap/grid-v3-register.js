@@ -3,42 +3,77 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
+exports.default = registerNode;
 exports.registrationFailureReason = registrationFailureReason;
 exports.registrationFailureHint = registrationFailureHint;
-const axios_1 = __importDefault(require("axios"));
 const support_1 = require("@appium/support");
-const logger_1 = __importDefault(require("./logger"));
-const lodash_1 = __importDefault(require("lodash"));
-const hubUri = (config) => {
-    const protocol = config.hubProtocol || 'http';
-    return `${protocol}://${config.hubHost}:${config.hubPort}`;
-};
+const axios_1 = __importDefault(require("axios"));
+const logger_1 = require("../logger");
 /**
- * Registers a new node with a selenium grid
- * @param {string|object} data - Path or object representing selenium grid node config file. If a `string`, all subsequent arguments are required!
- * @param {string} [addr] - Bind to this address
- * @param {number} [port] - Bind to this port
- * @param {string} [basePath] - Base path for the grid
+ * Selenium **Grid 3** (legacy hub) node integration.
+ *
+ * Registers this Appium process as a node with a Selenium Grid 3 hub using the classic
+ * `/grid/register` endpoint and `/grid/api/proxy` for re-registration checks.
+ * This does **not** apply to Selenium Grid 4 (which uses a different topology and APIs).
+ *
+ * @see https://www.selenium.dev/documentation/legacy/grid_3/
+ */
+/** REST paths exposed by a Selenium Grid 3 hub. */
+const GRID_V3_REGISTER_PATH = '/grid/register';
+const GRID_V3_PROXY_API_PATH = '/grid/api/proxy';
+/**
+ * Registers this server as a node with a **Selenium Grid 3** hub.
+ *
+ * When `data` is a path to a JSON config file, `addr`, `port`, and `basePath` are required (they define
+ * how the hub reaches this Appium server). When `data` is an inline config object, those parameters are
+ * optional and only used to fill missing node URL fields in the config.
+ *
+ * @deprecated Selenium Grid 3 registration is legacy and slated for removal.
+ * Use Selenium Grid 4 integration (node relay) instead.
+ *
+ * @param data - Path to a JSON file or an inline parsed config object
+ * @param addr - Bind to this address
+ * @param port - Bind to this port
+ * @param basePath - Base path for the Appium server (used in the node URL sent to the hub; may be `''`)
  */
 async function registerNode(data, addr, port, basePath) {
-    let configFilePath;
-    if (lodash_1.default.isString(data)) {
-        configFilePath = data;
+    if (typeof data === 'string') {
+        if (addr === undefined || port === undefined || basePath === undefined) {
+            throw logger_1.log.errorWithException('When the first argument is a Selenium Grid 3 node config file path, address, port, and basePath ' +
+                'are required (e.g. match your Appium `--address`, `--port`, and base path).');
+        }
+        if (typeof port !== 'number' || !Number.isFinite(port)) {
+            throw logger_1.log.errorWithException('When registering from a node config file path, port must be a finite number.');
+        }
+    }
+    let configHolder;
+    if (typeof data === 'string') {
+        const configFilePath = data;
+        let fileContent;
         try {
-            data = await support_1.fs.readFile(data, 'utf-8');
+            fileContent = await support_1.fs.readFile(data, 'utf-8');
         }
         catch (err) {
-            logger_1.default.error(`Unable to load node configuration file ${configFilePath} to register with grid: ${err.message}`);
+            logger_1.log.error(`Unable to load Selenium Grid 3 node configuration file ${configFilePath} to ` +
+                `register with the hub: ${err.message}`);
             return;
         }
         try {
-            data = JSON.parse(data);
+            configHolder = JSON.parse(fileContent);
         }
         catch (err) {
-            throw logger_1.default.errorWithException(`Syntax error in node configuration file ${configFilePath}: ${err.message}`);
+            throw logger_1.log.errorWithException(`Syntax error in Selenium Grid 3 node configuration file ${configFilePath}: ` + err.message);
         }
     }
-    postRequest(data, addr, port, basePath);
+    else {
+        configHolder = data;
+    }
+    postRequest(configHolder, addr, port, basePath);
+}
+/** Base URL for the Selenium Grid 3 hub (protocol + host + port). */
+function hubUri(config) {
+    const protocol = config.hubProtocol || 'http';
+    return `${protocol}://${config.hubHost}:${config.hubPort}`;
 }
 // Fork (Zebrunner): the hub (mcloud-grid) refuses a node by an HTTP 500 error page of Jetty with the reason in its
 // title; the reason and a hint what to check are logged instead of "Request failed with status code 500"
@@ -49,10 +84,6 @@ const REPEATED_FAILURE_LOG_INTERVAL_MS = 10 * 60 * 1000;
 // with STF
 const REGISTRATION_TIMEOUT_MS = 60 * 1000;
 const HTML_ENTITIES = { quot: '"', amp: '&', lt: '<', gt: '>', apos: "'", nbsp: ' ' };
-/**
- * @param {string} text
- * @returns {string}
- */
 function decodeHtmlEntities(text) {
     return text.replace(/&(#x[0-9a-f]+|#[0-9]+|[a-z]+);/gi, (entity, name) => {
         if (name[0] !== '#') {
@@ -62,41 +93,35 @@ function decodeHtmlEntities(text) {
         return code <= 0x10ffff ? String.fromCodePoint(code) : entity;
     });
 }
-/**
- * @param {any} data - the response body parsed by axios
- * @returns {string}
- */
+/** @param data - the response body parsed by axios */
 function responseBodyText(data) {
     if (Buffer.isBuffer(data)) {
         return data.toString();
     }
     if (data && typeof data === 'object') {
         const message = data.message ?? data.value?.message ?? data.msg;
-        return lodash_1.default.isString(message) ? message : JSON.stringify(data);
+        return typeof message === 'string' ? message : JSON.stringify(data);
     }
-    return lodash_1.default.isNil(data) ? '' : String(data);
+    return data == null ? '' : String(data);
 }
-/**
- * @param {string} html - an error page, e.g. the one of Jetty: <title>Error 500 {message}</title>
- * @returns {string}
- */
+/** @param html - an error page, e.g. the one of Jetty: <title>Error 500 {message}</title> */
 function htmlErrorText(html) {
-    const match = /<title[^>]*>([\s\S]*?)<\/title>/i.exec(html) ??
-        /<th>\s*MESSAGE:\s*<\/th>\s*<td>([\s\S]*?)<\/td>/i.exec(html);
+    const match = /<title[^>]*>([\s\S]*?)<\/title>/i.exec(html) ?? /<th>\s*MESSAGE:\s*<\/th>\s*<td>([\s\S]*?)<\/td>/i.exec(html);
     const text = match ? match[1] : html.replace(/<(script|style)[^>]*>[\s\S]*?<\/\1>/gi, ' ');
     return text.replace(/<[^>]*>/g, ' ');
 }
 /**
  * The reason of a failed registration request
- * @param {any} err - the error of axios
- * @param {string} uri - the hub
- * @returns {string} e.g. "HTTP 500: Node http://... is not reachable from the hub (...), so it is not registered. ..."
+ * @param err - the error of axios
+ * @param uri - the hub
+ * @returns e.g. "HTTP 500: Node http://... is not reachable from the hub (...), so it is not registered. ..."
  */
 function registrationFailureReason(err, uri) {
     const response = err?.response;
     if (!response) {
         // a refused connection to a host with several addresses is an AggregateError without a message
-        const message = err?.message || lodash_1.default.map(err?.errors, 'message').join(', ') || String(err);
+        const errors = Array.isArray(err?.errors) ? err.errors : [];
+        const message = err?.message || errors.map((e) => e?.message).join(', ') || String(err);
         if (!err?.code) {
             return message;
         }
@@ -122,9 +147,9 @@ function registrationFailureReason(err, uri) {
 }
 /**
  * What to check for a reason of registrationFailureReason
- * @param {string} reason
- * @param {string} nodeUrl - the url the node registers with
- * @returns {string} the hint or an empty string
+ * @param reason
+ * @param nodeUrl - the url the node registers with
+ * @returns the hint or an empty string
  */
 function registrationFailureHint(reason, nodeUrl) {
     if (reason.startsWith('the hub ')) {
@@ -149,53 +174,34 @@ function registrationFailureHint(reason, nodeUrl) {
     }
     return '';
 }
-/**
- * @param {string} text
- * @returns {string} the text ending with a period
- */
+/** @returns the text ending with a period */
 const sentence = (text) => (/[.!?]$/.test(text) ? text : `${text}.`);
-/**
- * @typedef RegistrationFailures
- * @property {number} attempts - the failed attempts since the last registration
- * @property {number} suppressed - the failed attempts logged at debug level since the last error
- * @property {string} [reason] - the reason of the last logged error
- * @property {number} loggedAt - the time of the last logged error
- */
-/**
- * @returns {RegistrationFailures}
- */
 const noRegistrationFailures = () => ({ attempts: 0, suppressed: 0, reason: undefined, loggedAt: 0 });
-/**
- * @param {RegistrationFailures} failures
- * @param {string} uri
- * @param {string} reason
- * @param {string} hint
- */
 function logRegistrationFailure(failures, uri, reason, hint) {
     const now = Date.now();
     failures.attempts++;
     const repeated = reason === failures.reason;
     if (repeated && now - failures.loggedAt < REPEATED_FAILURE_LOG_INTERVAL_MS) {
         failures.suppressed++;
-        logger_1.default.debug(`An attempt to register with the grid ${uri} was unsuccessful again: ${reason}`);
+        logger_1.log.debug(`An attempt to register with the grid ${uri} was unsuccessful again: ${reason}`);
         return;
     }
     const suppressed = failures.suppressed;
     const meanwhile = repeated && suppressed > 0
         ? ` ${suppressed} more attempt${suppressed === 1 ? '' : 's'} failed the same way since the last message.`
         : '';
-    logger_1.default.error(`An attempt to register with the grid ${uri} was unsuccessful: ${sentence(reason)}` +
+    logger_1.log.error(`An attempt to register with the grid ${uri} was unsuccessful: ${sentence(reason)}` +
         (hint ? ` ${sentence(hint)}` : '') +
         meanwhile);
     Object.assign(failures, { suppressed: 0, reason, loggedAt: now });
 }
-/**
- * @param {any} postOptions
- * @param {any} configHolder
- * @param {RegistrationFailures} failures
- */
+/** POST registration payload to the Selenium Grid 3 hub. */
 async function registerToGrid(postOptions, configHolder, failures) {
-    const uri = hubUri(configHolder.configuration);
+    const hubCfg = configHolder.configuration;
+    if (!hubCfg) {
+        return;
+    }
+    const uri = hubUri(hubCfg);
     try {
         const response = await (0, axios_1.default)(postOptions);
         if (response.status !== 200) {
@@ -203,61 +209,64 @@ async function registerToGrid(postOptions, configHolder, failures) {
         }
         if (failures.attempts > 0) {
             const attempts = failures.attempts;
-            logger_1.default.info(`Appium is registered with the grid ${uri} after ${attempts} failed attempt${attempts === 1 ? '' : 's'}`);
+            logger_1.log.info(`Appium is registered with the grid ${uri} after ${attempts} failed attempt${attempts === 1 ? '' : 's'}`);
         }
         else {
-            logger_1.default.debug(`Appium successfully registered with the the grid on ` + uri);
+            logger_1.log.debug(`Appium successfully registered with the Selenium Grid 3 hub at ` + uri);
         }
         Object.assign(failures, noRegistrationFailures());
     }
     catch (err) {
         const reason = registrationFailureReason(err, uri);
-        logRegistrationFailure(failures, uri, reason, registrationFailureHint(reason, configHolder.configuration.url));
+        logRegistrationFailure(failures, uri, reason, registrationFailureHint(reason, hubCfg.url));
     }
 }
 function postRequest(configHolder, addr, port, basePath) {
-    // Move Selenium 3 configuration properties to configuration object
-    if (!lodash_1.default.has(configHolder, 'configuration')) {
-        let configuration = {};
-        for (const property in /** @type {import('@appium/types').StringRecord} */ (configHolder)) {
-            if (lodash_1.default.has(configHolder, property) && property !== 'capabilities') {
-                configuration[property] = configHolder[property];
-                delete configHolder[property];
+    // Move Selenium Grid 3 (flat) configuration properties into `configuration`
+    if (configHolder != null && typeof configHolder === 'object' && !Object.hasOwn(configHolder, 'configuration')) {
+        const configuration = {};
+        const holder = configHolder;
+        for (const property of Object.keys(holder)) {
+            if (property !== 'capabilities') {
+                configuration[property] = holder[property];
+                delete holder[property];
             }
         }
-        /** @type {import('@appium/types').StringRecord} */ (configHolder).configuration = configuration;
+        holder.configuration = configuration;
+    }
+    const cfg = configHolder.configuration;
+    if (!cfg) {
+        return;
     }
     // if the node config does not have the appium/webdriver url, host, and port,
     // automatically add it based on how appium was initialized
     // otherwise, we will take whatever the user setup
     // because we will always set localhost/127.0.0.1. this won't work if your
-    // node and grid aren't in the same place
-    if (!configHolder.configuration.url ||
-        !configHolder.configuration.host ||
-        !configHolder.configuration.port) {
-        configHolder.configuration.url = `http://${addr}:${port}${basePath}`;
-        configHolder.configuration.host = addr;
-        configHolder.configuration.port = port;
+    // node and hub aren't in the same place
+    if (!cfg.url || !cfg.host || !cfg.port) {
+        cfg.url = `http://${addr}:${port}${basePath}`;
+        cfg.host = addr;
+        cfg.port = port;
     }
     // if the node config does not have id automatically add it
-    if (!configHolder.configuration.id) {
-        configHolder.configuration.id = `http://${configHolder.configuration.host}:${configHolder.configuration.port}`;
+    if (!cfg.id) {
+        cfg.id = `http://${cfg.host}:${cfg.port}`;
     }
     // the post options; a hub that does not answer must not hold the registration forever
     const regRequest = {
-        url: `${hubUri(configHolder.configuration)}/grid/register`,
+        url: `${hubUri(cfg)}${GRID_V3_REGISTER_PATH}`,
         method: 'POST',
         data: configHolder,
         timeout: REGISTRATION_TIMEOUT_MS,
     };
-    if (configHolder.configuration.register !== true) {
-        logger_1.default.debug(`No registration sent (${configHolder.configuration.register} = false)`);
+    if (cfg.register !== true) {
+        logger_1.log.debug(`No Selenium Grid 3 hub registration sent (${cfg.register} = false)`);
         return;
     }
-    const registerCycleInterval = configHolder.configuration.registerCycle;
-    if (isNaN(registerCycleInterval) || registerCycleInterval <= 0) {
-        logger_1.default.warn(`'registerCycle' is not a valid positive number. ` +
-            `No registration request will be sent to the grid.`);
+    const registerCycleInterval = cfg.registerCycle;
+    if (registerCycleInterval === undefined || isNaN(registerCycleInterval) || registerCycleInterval <= 0) {
+        logger_1.log.warn(`'registerCycle' is not a valid positive number. ` +
+            `No registration request will be sent to the Selenium Grid 3 hub.`);
         return;
     }
     // initiate a new Thread
@@ -265,11 +274,10 @@ function postRequest(configHolder, addr, port, basePath) {
     // Fork (Zebrunner): a cycle still running (a slow hub) skips the next ones, the registrations do not overlap
     let running = false;
     const failures = noRegistrationFailures();
-    logger_1.default.debug(`Starting auto register thread for the grid. ` +
-        `Will try to register every ${registerCycleInterval} ms.`);
+    logger_1.log.debug(`Starting auto-register thread for Selenium Grid 3. ` + `Will try to register every ${registerCycleInterval} ms.`);
     setInterval(async function registerRetry() {
         if (running) {
-            logger_1.default.debug(`The previous registration with the grid is still running, this cycle is skipped`);
+            logger_1.log.debug(`The previous registration with the grid is still running, this cycle is skipped`);
             return;
         }
         running = true;
@@ -279,7 +287,7 @@ function postRequest(configHolder, addr, port, basePath) {
                 await registerToGrid(regRequest, configHolder, failures);
             }
             else if (!(await isAlreadyRegistered(configHolder, failures))) {
-                // make the http POST to the grid for registration
+                // make the http POST to the Selenium Grid 3 hub for registration
                 await registerToGrid(regRequest, configHolder, failures);
             }
         }
@@ -288,16 +296,18 @@ function postRequest(configHolder, addr, port, basePath) {
         }
     }, registerCycleInterval);
 }
-/**
- * @param {any} configHolder
- * @param {RegistrationFailures} failures
- */
+/** Query the Selenium Grid 3 hub to see if this node id is already registered. */
 async function isAlreadyRegistered(configHolder, failures) {
-    //check if node is already registered
-    const id = configHolder.configuration.id;
+    // check if node is already registered
+    const hubCfg = configHolder.configuration;
+    if (!hubCfg?.id) {
+        return;
+    }
+    const id = hubCfg.id;
     try {
         const { data, status } = await (0, axios_1.default)({
-            url: `${hubUri(configHolder.configuration)}/grid/api/proxy?id=${id}`,
+            url: `${hubUri(hubCfg)}${GRID_V3_PROXY_API_PATH}`,
+            params: { id },
             timeout: 10000,
         });
         if (status !== 200) {
@@ -305,7 +315,7 @@ async function isAlreadyRegistered(configHolder, failures) {
         }
         if (!data.success) {
             // a refused registration is logged by registerToGrid, once in a while for the same reason
-            const log = failures.attempts > 0 ? logger_1.default.debug.bind(logger_1.default) : logger_1.default.warn.bind(logger_1.default);
+            const log = failures.attempts > 0 ? logger_1.log.debug.bind(logger_1.log) : logger_1.log.warn.bind(logger_1.log);
             log(`[MCLOUD] Node is not registered on the hub, registering again: ${data.msg}`);
         }
         return data.success;
@@ -313,9 +323,8 @@ async function isAlreadyRegistered(configHolder, failures) {
     catch (err) {
         // Fork (Zebrunner): the hub ends the active session of a node that registers again (PROXY_REREGISTRATION), so a
         // slow or unavailable hub keeps the registration; only the explicit answer "not registered" registers the node again
-        logger_1.default.warn(`[MCLOUD] Hub down or not responding, registration is kept: ${err.message}`);
+        logger_1.log.warn(`[MCLOUD] Hub down or not responding, registration is kept: ${err.message}`);
         return true;
     }
 }
-exports.default = registerNode;
-//# sourceMappingURL=grid-register.js.map
+//# sourceMappingURL=grid-v3-register.js.map
