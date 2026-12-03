@@ -183,6 +183,7 @@ ENV \
     CONNECT_TO_GRID="" \
     SELENIUM_HOST="" \
     SELENIUM_PORT="" \
+    SELENIUM_PROTOCOL=http \
     STF_PROVIDER_HOST="" \
     NODE_REGISTRATION_TOKEN="" \
     # Timeout settings

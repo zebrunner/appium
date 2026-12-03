@@ -1,6 +1,7 @@
-// The node token of mcloud-grid (NODE_REGISTRATION_TOKEN): with it, Appium answers only the requests with the token in
-// X-MCloud-Node-Token and the ones of its own container
-import {test, describe, before, after} from 'node:test';
+// The node token of mcloud-grid (NODE_REGISTRATION_TOKEN): with it, Appium answers only the requests of the hub and the
+// ones of its own container: with the hub token the hub answered the registration with (X-MCloud-Hub-Token), or with the
+// node token in X-MCloud-Node-Token while the node has no hub token (an earlier hub)
+import {test, describe, before, after, beforeEach} from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import os from 'node:os';
@@ -8,11 +9,14 @@ import path from 'node:path';
 import {createRequire} from 'node:module';
 import {BASE_DRIVER_DIR, baseDriver, withEnv} from './common.mjs';
 
-const {isNodeRequestAuthorized, NODE_TOKEN_HEADER} = createRequire(import.meta.url)(
+const {isNodeRequestAuthorized, NODE_TOKEN_HEADER, HUB_TOKEN_HEADER, setHubToken, hubToken} = createRequire(import.meta.url)(
   path.join(BASE_DRIVER_DIR, 'build/lib/express/mcloud-auth.js')
 );
 const {WebSocketServer} = createRequire(path.join(BASE_DRIVER_DIR, 'package.json'))('ws');
 const fakeRequest = (remoteAddress, headers = {}) => ({socket: {remoteAddress}, headers});
+const HUB_TOKEN = `mch1.${'h'.repeat(43)}`;
+// forgets the hub token of an earlier test (the key mcloud-auth.js and grid-register.js share)
+const forgetHubToken = () => delete globalThis[Symbol.for('zebrunner.mcloud.hubToken')];
 
 // an address of the container other than the loopback one: the requests from it are not the container itself
 const externalAddress = Object.values(os.networkInterfaces())
@@ -35,6 +39,8 @@ function send(url, headers = {}) {
 }
 
 describe('node token of mcloud-grid', () => {
+  beforeEach(forgetHubToken);
+
   test('without NODE_REGISTRATION_TOKEN any request is answered', () =>
     withEnv({NODE_REGISTRATION_TOKEN: undefined}, () => {
       assert.equal(isNodeRequestAuthorized(fakeRequest('10.0.0.9')), true);
@@ -57,6 +63,35 @@ describe('node token of mcloud-grid', () => {
         assert.equal(isNodeRequestAuthorized(fakeRequest(address)), true, address);
       }
     }));
+
+  test('with a hub token only the hub token is taken, never the node token', () =>
+    withEnv({NODE_REGISTRATION_TOKEN: 's3cret'}, () => {
+      assert.equal(HUB_TOKEN_HEADER, 'x-mcloud-hub-token');
+      assert.equal(setHubToken(` ${HUB_TOKEN}\n`), true);
+      assert.equal(hubToken(), HUB_TOKEN);
+      assert.equal(isNodeRequestAuthorized(fakeRequest('10.0.0.9', {[NODE_TOKEN_HEADER]: 's3cret'})), false);
+      assert.equal(isNodeRequestAuthorized(fakeRequest('10.0.0.9', {[HUB_TOKEN_HEADER]: 's3cret'})), false);
+      assert.equal(isNodeRequestAuthorized(fakeRequest('10.0.0.9', {[HUB_TOKEN_HEADER]: `${HUB_TOKEN}x`})), false);
+      assert.equal(isNodeRequestAuthorized(fakeRequest('10.0.0.9', {[HUB_TOKEN_HEADER]: [HUB_TOKEN, HUB_TOKEN]})), false);
+      assert.equal(isNodeRequestAuthorized(fakeRequest('10.0.0.9', {[HUB_TOKEN_HEADER]: HUB_TOKEN})), true);
+      assert.equal(isNodeRequestAuthorized(fakeRequest('127.0.0.1')), true, 'the container itself');
+    }));
+
+  test('a new hub token (a restart of the hub) replaces the earlier one', () =>
+    withEnv({NODE_REGISTRATION_TOKEN: 's3cret'}, () => {
+      const next = `mch1.${'n'.repeat(43)}`;
+      setHubToken(HUB_TOKEN);
+      setHubToken(next);
+      assert.equal(isNodeRequestAuthorized(fakeRequest('10.0.0.9', {[HUB_TOKEN_HEADER]: HUB_TOKEN})), false);
+      assert.equal(isNodeRequestAuthorized(fakeRequest('10.0.0.9', {[HUB_TOKEN_HEADER]: next})), true);
+    }));
+
+  test('only a hub token is kept', () => {
+    for (const token of [undefined, '', 's3cret', 'mch1.short', `mcn1.node.${'a'.repeat(43)}`, `mch1.${'a'.repeat(42)}!`, 42, [HUB_TOKEN]]) {
+      assert.equal(setHubToken(token), false, String(token));
+    }
+    assert.equal(hubToken(), undefined);
+  });
 
   describe('the server', {skip: externalAddress ? false : 'the container has no address but the loopback one'}, () => {
     let server;
@@ -86,6 +121,16 @@ describe('node token of mcloud-grid', () => {
         const upgrade = {Connection: 'Upgrade', Upgrade: 'websocket', 'Sec-WebSocket-Version': '13', 'Sec-WebSocket-Key': 'dGhlIHNhbXBsZSBub25jZQ=='};
         assert.notEqual(await send(`http://${externalAddress}:${port}/ws/test`, upgrade), 101);
         assert.equal(await send(`http://${externalAddress}:${port}/ws/test`, {...upgrade, 'X-MCloud-Node-Token': 's3cret'}), 101);
+      }));
+
+    test('with a hub token answers it, not the node token', () =>
+      withEnv({NODE_REGISTRATION_TOKEN: 's3cret'}, async () => {
+        setHubToken(HUB_TOKEN);
+        const upgrade = {Connection: 'Upgrade', Upgrade: 'websocket', 'Sec-WebSocket-Version': '13', 'Sec-WebSocket-Key': 'dGhlIHNhbXBsZSBub25jZQ=='};
+        assert.equal(await send(`http://${externalAddress}:${port}/status`, {'X-MCloud-Node-Token': 's3cret'}), 401);
+        assert.equal(await send(`http://${externalAddress}:${port}/status`, {'X-MCloud-Hub-Token': HUB_TOKEN}), 200);
+        assert.notEqual(await send(`http://${externalAddress}:${port}/ws/test`, {...upgrade, 'X-MCloud-Node-Token': 's3cret'}), 101);
+        assert.equal(await send(`http://${externalAddress}:${port}/ws/test`, {...upgrade, 'X-MCloud-Hub-Token': HUB_TOKEN}), 101);
       }));
 
     test('answers anyone without NODE_REGISTRATION_TOKEN', () =>

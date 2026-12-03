@@ -9,6 +9,10 @@ exports.registrationFailureHint = registrationFailureHint;
 const support_1 = require("@appium/support");
 const axios_1 = __importDefault(require("axios"));
 const logger_1 = require("../logger");
+// Fork (Zebrunner): the TLS trust of MCloud for the registration (the pinned key of MCLOUD_TLS_PIN, the certificate of
+// MCloud) and the hub token the hub answers it with, which Appium takes from the hub instead of the node token
+const mcloud_stf_1 = require("@appium/base-driver/build/lib/protocol/mcloud-stf");
+const mcloud_auth_1 = require("@appium/base-driver/build/lib/express/mcloud-auth");
 /**
  * Selenium **Grid 3** (legacy hub) node integration.
  *
@@ -83,6 +87,8 @@ const REPEATED_FAILURE_LOG_INTERVAL_MS = 10 * 60 * 1000;
 // the hub answers a registration after it checked the node: its url (NODE_REACHABILITY_TIMEOUT) and its node token
 // with STF
 const REGISTRATION_TIMEOUT_MS = 60 * 1000;
+// the header of the hub token of the answer of the hub (mcloud-grid NodeHubToken)
+const HUB_TOKEN_HEADER = 'x-mcloud-hub-token';
 const HTML_ENTITIES = { quot: '"', amp: '&', lt: '<', gt: '>', apos: "'", nbsp: ' ' };
 function decodeHtmlEntities(text) {
     return text.replace(/&(#x[0-9a-f]+|#[0-9]+|[a-z]+);/gi, (entity, name) => {
@@ -149,9 +155,22 @@ function registrationFailureReason(err, uri) {
  * What to check for a reason of registrationFailureReason
  * @param reason
  * @param nodeUrl - the url the node registers with
+ * @param uri - the hub
  * @returns the hint or an empty string
  */
-function registrationFailureHint(reason, nodeUrl) {
+function registrationFailureHint(reason, nodeUrl, uri = '') {
+    // the pinned key of MCloud (mcloud-stf.ts of the base driver)
+    if (/MCLOUD_TLS_PIN|not the pinned one|not https, its TLS key/.test(reason)) {
+        return ('The node registers over TLS with the pinned key of MCloud only: MCLOUD_TLS_PIN is the pin of the join string of ' +
+            'mcloud-agent, a new certificate of MCloud needs a new join of the host');
+    }
+    if (/certificate|self[- ]signed|CERT_|UNABLE_TO_VERIFY/i.test(reason) && uri.startsWith('https:')) {
+        return 'The certificate of MCloud is not trusted: MCLOUD_CA_PEM or MCLOUD_TLS_PIN of mcloud-agent (./zebrunner.sh doctor)';
+    }
+    if (/^HTTP (403|404|405)\b/.test(reason) && uri.startsWith('https:')) {
+        return ('MCloud does not take the registration of the nodes over TLS (an earlier MCloud): update MCloud on the server ' +
+            '(README.md#grid-of-the-nodes of mcloud)');
+    }
     if (reason.startsWith('the hub ')) {
         return 'Check SELENIUM_HOST and SELENIUM_PORT and the network to the hub';
     }
@@ -172,7 +191,40 @@ function registrationFailureHint(reason, nodeUrl) {
     if (reason.includes('NODE_ALLOWED_NETWORKS')) {
         return 'Add the network of STF_PROVIDER_HOST to NODE_ALLOWED_NETWORKS of mcloud-grid';
     }
+    if (reason.includes('over TLS or the WireGuard tunnel of MCloud only')) {
+        return 'Update mcloud-agent of this host: it registers the node over TLS (SELENIUM_PROTOCOL=https) or the tunnel';
+    }
     return '';
+}
+/**
+ * The options of a request to the hub: the TLS trust of MCloud for an https hub (gridAgent), no proxy of the
+ * environment and no redirect (the node token goes to the hub only); throws for an invalid MCLOUD_TLS_PIN
+ */
+function hubRequest(url) {
+    const agent = (0, mcloud_stf_1.gridAgent)(new URL(url));
+    return { options: { httpAgent: agent, httpsAgent: agent, proxy: false, maxRedirects: 0 }, agent };
+}
+/**
+ * Keeps the hub token of the answer of the hub to the registration, for the requests of the hub to Appium
+ * @param headers - the headers of the answer
+ * @param uri - the hub
+ */
+function takeHubToken(headers, uri) {
+    const token = headers?.[HUB_TOKEN_HEADER];
+    if (token === undefined) {
+        if (!(0, mcloud_auth_1.hubToken)() && process.env.NODE_REGISTRATION_TOKEN) {
+            logger_1.log.debug(`[MCLOUD] The hub ${uri} gave no hub token (an earlier mcloud-grid): it sends the node token`);
+        }
+        return;
+    }
+    const previous = (0, mcloud_auth_1.hubToken)();
+    if (!(0, mcloud_auth_1.setHubToken)(token)) {
+        logger_1.log.warn(`[MCLOUD] The hub ${uri} answered the registration with an invalid hub token: it is ignored`);
+    }
+    else if (previous !== (0, mcloud_auth_1.hubToken)()) {
+        logger_1.log.info(`[MCLOUD] The hub ${uri} gave this node ${previous ? 'a new' : 'its'} hub token: Appium takes the requests ` +
+            `of the hub with it only, not with the node token`);
+    }
 }
 /** @returns the text ending with a period */
 const sentence = (text) => (/[.!?]$/.test(text) ? text : `${text}.`);
@@ -202,11 +254,15 @@ async function registerToGrid(postOptions, configHolder, failures) {
         return;
     }
     const uri = hubUri(hubCfg);
+    let agent;
     try {
-        const response = await (0, axios_1.default)(postOptions);
+        const request = hubRequest(postOptions.url);
+        agent = request.agent;
+        const response = await (0, axios_1.default)({ ...postOptions, ...request.options });
         if (response.status !== 200) {
             throw Object.assign(new Error(`Request failed with code ${response.status}`), { response });
         }
+        takeHubToken(response.headers, uri);
         if (failures.attempts > 0) {
             const attempts = failures.attempts;
             logger_1.log.info(`Appium is registered with the grid ${uri} after ${attempts} failed attempt${attempts === 1 ? '' : 's'}`);
@@ -218,7 +274,10 @@ async function registerToGrid(postOptions, configHolder, failures) {
     }
     catch (err) {
         const reason = registrationFailureReason(err, uri);
-        logRegistrationFailure(failures, uri, reason, registrationFailureHint(reason, hubCfg.url));
+        logRegistrationFailure(failures, uri, reason, registrationFailureHint(reason, hubCfg.url, uri));
+    }
+    finally {
+        agent?.destroy();
     }
 }
 function postRequest(configHolder, addr, port, basePath) {
@@ -271,11 +330,13 @@ function postRequest(configHolder, addr, port, basePath) {
     }
     // initiate a new Thread
     let first = true;
+    // Fork (Zebrunner): the first registration at once, not after a cycle: Appium takes the requests of the hub with the
+    // hub token of its answer only
     // Fork (Zebrunner): a cycle still running (a slow hub) skips the next ones, the registrations do not overlap
     let running = false;
     const failures = noRegistrationFailures();
     logger_1.log.debug(`Starting auto-register thread for Selenium Grid 3. ` + `Will try to register every ${registerCycleInterval} ms.`);
-    setInterval(async function registerRetry() {
+    const registerRetry = async function registerRetry() {
         if (running) {
             logger_1.log.debug(`The previous registration with the grid is still running, this cycle is skipped`);
             return;
@@ -294,7 +355,9 @@ function postRequest(configHolder, addr, port, basePath) {
         finally {
             running = false;
         }
-    }, registerCycleInterval);
+    };
+    setInterval(registerRetry, registerCycleInterval);
+    void registerRetry();
 }
 /** Query the Selenium Grid 3 hub to see if this node id is already registered. */
 async function isAlreadyRegistered(configHolder, failures) {
@@ -304,11 +367,16 @@ async function isAlreadyRegistered(configHolder, failures) {
         return;
     }
     const id = hubCfg.id;
+    let agent;
     try {
+        const url = `${hubUri(hubCfg)}${GRID_V3_PROXY_API_PATH}`;
+        const request = hubRequest(url);
+        agent = request.agent;
         const { data, status } = await (0, axios_1.default)({
-            url: `${hubUri(hubCfg)}${GRID_V3_PROXY_API_PATH}`,
+            url,
             params: { id },
             timeout: 10000,
+            ...request.options,
         });
         if (status !== 200) {
             throw new Error(`Request failed with code ${status}`);
@@ -325,6 +393,9 @@ async function isAlreadyRegistered(configHolder, failures) {
         // slow or unavailable hub keeps the registration; only the explicit answer "not registered" registers the node again
         logger_1.log.warn(`[MCLOUD] Hub down or not responding, registration is kept: ${err.message}`);
         return true;
+    }
+    finally {
+        agent?.destroy();
     }
 }
 //# sourceMappingURL=grid-v3-register.js.map

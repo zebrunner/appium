@@ -41,10 +41,15 @@ check "maxInstances is 1" '1' "$(json_get "$config" 'j["capabilities"][0]["maxIn
 check "the mcloud proxy" '"com.zebrunner.mcloud.grid.MobileRemoteProxy"' "$(json_get "$config" 'j["configuration"]["proxy"]')"
 check "node url" '"http://10.0.0.5:4723/wd/hub"' "$(json_get "$config" 'j["configuration"]["url"]')"
 check "hub host and port" '["hub", 4444]' "$(json_get "$config" '[j["configuration"]["hubHost"], j["configuration"]["hubPort"]]')"
+check "the hub is http by default" '"http"' "$(json_get "$config" 'j["configuration"]["hubProtocol"]')"
+check "SELENIUM_PROTOCOL https: the node registers over TLS" '"https"' \
+  "$(json_get "$(env "${common_env[@]}" PLATFORM_NAME=android SELENIUM_PROTOCOL=https files/config/zbr-config-gen.sh)" \
+    'j["configuration"]["hubProtocol"]')"
 check "unregisterIfStillDownAfter" '3000' "$(json_get "$config" 'j["configuration"]["unregisterIfStillDownAfter"]')"
 check "no registration token without NODE_REGISTRATION_TOKEN" '{}' "$(json_get "$config" 'j["configuration"]["custom"]')"
 config="$(env "${common_env[@]}" PLATFORM_NAME=android NODE_REGISTRATION_TOKEN='to"ken' files/config/zbr-config-gen.sh)"
-check "NODE_REGISTRATION_TOKEN is the registration token of the node" '{"registrationToken": "to\"ken"}' \
+check "NODE_REGISTRATION_TOKEN is the registration token of the node, which takes a hub token" \
+  '{"registrationToken": "to\"ken", "nodeAuth": "hub-token-v1"}' \
   "$(json_get "$config" 'j["configuration"]["custom"]')"
 
 section "default capabilities: android (zbr-default-caps-gen.sh)"
@@ -89,6 +94,9 @@ run_gen zbr-config-gen.sh PLATFORM_NAME=android SELENIUM_PORT=
 check "nodeconfig without SELENIUM_PORT: exit status 1" "1" "$STATUS"
 check "nodeconfig without SELENIUM_PORT: no output" "" "$OUT"
 check_contains "nodeconfig without SELENIUM_PORT: the variable is named" "SELENIUM_PORT must be a number, got ''" "$ERR"
+run_gen zbr-config-gen.sh PLATFORM_NAME=android SELENIUM_PROTOCOL=ftp
+check "nodeconfig with SELENIUM_PROTOCOL=ftp: exit status 1" "1" "$STATUS"
+check_contains "nodeconfig with SELENIUM_PROTOCOL=ftp: the variable is named" "SELENIUM_PROTOCOL must be http or https, got 'ftp'" "$ERR"
 run_gen zbr-config-gen.sh PLATFORM_NAME=android ADB_PORT=abc
 check "nodeconfig with ADB_PORT=abc: exit status 1" "1" "$STATUS"
 check_contains "nodeconfig with ADB_PORT=abc: the variable is named" "ADB_PORT must be a number, got 'abc'" "$ERR"
@@ -129,14 +137,17 @@ run_check_config PLATFORM_NAME=ios
 check "the settings of mcloud-agent are valid on iOS" "0|" "${STATUS}|${OUT}"
 run_check_config CONNECT_TO_GRID= DEFAULT_CAPABILITIES= SELENIUM_HOST= SELENIUM_PORT= STF_PROVIDER_HOST= ADB_PORT= CHROMEDRIVER_PORT=
 check "without the grid and the default capabilities their variables are not needed" "0|" "${STATUS}|${OUT}"
+run_check_config SELENIUM_PROTOCOL=https
+check "SELENIUM_PROTOCOL https is valid" "0|" "${STATUS}|${OUT}"
 run_check_config SELENIUM_HOST= SELENIUM_PORT=x STF_PROVIDER_HOST= ADB_PORT=-1 APPIUM_PORT= UNREGISTER_IF_STILL_DOWN_AFTER=3s \
-  CHROMEDRIVER_PORT= 'CHROME_OPTIONS="a":'
+  CHROMEDRIVER_PORT= 'CHROME_OPTIONS="a":' SELENIUM_PROTOCOL=HTTPS
 check "invalid variables: exit status 1" "1" "$STATUS"
 for message in "APPIUM_PORT must be a number, got ''" "UNREGISTER_IF_STILL_DOWN_AFTER must be a number, got '3s'" \
   "SELENIUM_HOST is required with CONNECT_TO_GRID=true" "SELENIUM_PORT must be a number with CONNECT_TO_GRID=true, got 'x'" \
   "STF_PROVIDER_HOST is required with CONNECT_TO_GRID=true" "ADB_PORT must be a number with CONNECT_TO_GRID=true, got '-1'" \
   "CHROMEDRIVER_PORT must be a number with DEFAULT_CAPABILITIES=true, got ''" \
-  "CHROME_OPTIONS must be the members of a JSON object, got '\"a\":'"; do
+  "CHROME_OPTIONS must be the members of a JSON object, got '\"a\":'" \
+  "SELENIUM_PROTOCOL must be http or https with CONNECT_TO_GRID=true, got 'HTTPS'"; do
   check_contains "every invalid variable is logged: ${message%%,*}" "[ERROR] Invalid configuration: ${message}" "$OUT"
 done
 run_check_config PLATFORM_NAME=iOS WDA_PORT= MJPEG_PORT=abc
