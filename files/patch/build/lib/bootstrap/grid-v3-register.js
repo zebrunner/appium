@@ -273,6 +273,10 @@ async function registerToGrid(postOptions, configHolder, failures) {
         Object.assign(failures, noRegistrationFailures());
     }
     catch (err) {
+        // a 503 of a registration the hub goes on with: the node finds itself registered later and keeps that registration
+        if (err?.response?.headers?.[HUB_TOKEN_HEADER] !== undefined) {
+            takeHubToken(err.response.headers, uri);
+        }
         const reason = registrationFailureReason(err, uri);
         logRegistrationFailure(failures, uri, reason, registrationFailureHint(reason, hubCfg.url, uri));
     }

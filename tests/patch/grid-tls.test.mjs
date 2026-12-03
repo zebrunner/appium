@@ -175,6 +175,22 @@ describe('the hub token of an http hub', () => {
     }
   });
 
+  test('the hub token of a 503 of a registration the hub goes on with is taken', async (t) => {
+    const hub = await listen((req, res) => {
+      res.writeHead(503, {'x-mcloud-hub-token': HUB_TOKEN, 'retry-after': '5'});
+      res.end('The hub did not register the node within 25s, it registers again later.');
+    });
+    try {
+      const log = captureLog(t);
+      await register(hub, TLS_ENV, log, 'http');
+
+      assert.equal(hubToken(), HUB_TOKEN);
+      assert.match(log.error.join('\n'), /HTTP 503: The hub did not register the node/);
+    } finally {
+      await hub.close();
+    }
+  });
+
   test('an invalid hub token is ignored', async (t) => {
     const hub = await listen(hubHandler('mch1.short'));
     try {

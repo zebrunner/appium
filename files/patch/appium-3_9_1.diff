@@ -1,5 +1,5 @@
 diff --git a/packages/appium/lib/bootstrap/grid-v3-register.ts b/packages/appium/lib/bootstrap/grid-v3-register.ts
-index 7e1f1dc..af7388c 100644
+index 7e1f1dc..bf647ec 100644
 --- a/packages/appium/lib/bootstrap/grid-v3-register.ts
 +++ b/packages/appium/lib/bootstrap/grid-v3-register.ts
 @@ -3,6 +3,11 @@ import type {StringRecord} from '@appium/types';
@@ -14,7 +14,7 @@ index 7e1f1dc..af7388c 100644
  
  /**
   * Selenium **Grid 3** (legacy hub) node integration.
-@@ -113,23 +118,243 @@ function hubUri(config: Grid3HubConfiguration): string {
+@@ -113,23 +118,247 @@ function hubUri(config: Grid3HubConfiguration): string {
    return `${protocol}://${config.hubHost}:${config.hubPort}`;
  }
  
@@ -257,6 +257,10 @@ index 7e1f1dc..af7388c 100644
 +    Object.assign(failures, noRegistrationFailures());
    } catch (err) {
 -    logger.error(`An attempt to register with the Selenium Grid 3 hub was unsuccessful: ` + (err as Error).message);
++    // a 503 of a registration the hub goes on with: the node finds itself registered later and keeps that registration
++    if ((err as any)?.response?.headers?.[HUB_TOKEN_HEADER] !== undefined) {
++      takeHubToken((err as any).response.headers, uri);
++    }
 +    const reason = registrationFailureReason(err, uri);
 +    logRegistrationFailure(failures, uri, reason, registrationFailureHint(reason, hubCfg.url, uri));
 +  } finally {
@@ -264,7 +268,7 @@ index 7e1f1dc..af7388c 100644
    }
  }
  
-@@ -167,11 +392,12 @@ function postRequest(configHolder: Grid3NodeConfig, addr?: string, port?: number
+@@ -167,11 +396,12 @@ function postRequest(configHolder: Grid3NodeConfig, addr?: string, port?: number
      cfg.id = `http://${cfg.host}:${cfg.port}`;
    }
  
@@ -278,7 +282,7 @@ index 7e1f1dc..af7388c 100644
    };
  
    if (cfg.register !== true) {
-@@ -189,43 +415,73 @@ function postRequest(configHolder: Grid3NodeConfig, addr?: string, port?: number
+@@ -189,43 +419,73 @@ function postRequest(configHolder: Grid3NodeConfig, addr?: string, port?: number
    }
    // initiate a new Thread
    let first = true;
