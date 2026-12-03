@@ -1,8 +1,20 @@
 diff --git a/packages/appium/lib/bootstrap/grid-v3-register.ts b/packages/appium/lib/bootstrap/grid-v3-register.ts
-index 7e1f1dc..94d4f11 100644
+index 7e1f1dc..bf647ec 100644
 --- a/packages/appium/lib/bootstrap/grid-v3-register.ts
 +++ b/packages/appium/lib/bootstrap/grid-v3-register.ts
-@@ -113,23 +113,182 @@ function hubUri(config: Grid3HubConfiguration): string {
+@@ -3,6 +3,11 @@ import type {StringRecord} from '@appium/types';
+ import axios from 'axios';
+ 
+ import {log as logger} from '../logger';
++// Fork (Zebrunner): the TLS trust of MCloud for the registration (the pinned key of MCLOUD_TLS_PIN, the certificate of
++// MCloud) and the hub token the hub answers it with, which Appium takes from the hub instead of the node token
++import {gridAgent} from '@appium/base-driver/build/lib/protocol/mcloud-stf';
++import {setHubToken, hubToken} from '@appium/base-driver/build/lib/express/mcloud-auth';
++import type {Agent} from 'node:http';
+ 
+ /**
+  * Selenium **Grid 3** (legacy hub) node integration.
+@@ -113,23 +118,247 @@ function hubUri(config: Grid3HubConfiguration): string {
    return `${protocol}://${config.hubHost}:${config.hubPort}`;
  }
  
@@ -14,6 +26,8 @@ index 7e1f1dc..94d4f11 100644
 +// the hub answers a registration after it checked the node: its url (NODE_REACHABILITY_TIMEOUT) and its node token
 +// with STF
 +const REGISTRATION_TIMEOUT_MS = 60 * 1000;
++// the header of the hub token of the answer of the hub (mcloud-grid NodeHubToken)
++const HUB_TOKEN_HEADER = 'x-mcloud-hub-token';
 +const HTML_ENTITIES: Record<string, string> = {quot: '"', amp: '&', lt: '<', gt: '>', apos: "'", nbsp: ' '};
 +
 +function decodeHtmlEntities(text: string): string {
@@ -86,9 +100,26 @@ index 7e1f1dc..94d4f11 100644
 + * What to check for a reason of registrationFailureReason
 + * @param reason
 + * @param nodeUrl - the url the node registers with
++ * @param uri - the hub
 + * @returns the hint or an empty string
 + */
-+export function registrationFailureHint(reason: string, nodeUrl?: string): string {
++export function registrationFailureHint(reason: string, nodeUrl?: string, uri = ''): string {
++  // the pinned key of MCloud (mcloud-stf.ts of the base driver)
++  if (/MCLOUD_TLS_PIN|not the pinned one|not https, its TLS key/.test(reason)) {
++    return (
++      'The node registers over TLS with the pinned key of MCloud only: MCLOUD_TLS_PIN is the pin of the join string of ' +
++      'mcloud-agent, a new certificate of MCloud needs a new join of the host'
++    );
++  }
++  if (/certificate|self[- ]signed|CERT_|UNABLE_TO_VERIFY/i.test(reason) && uri.startsWith('https:')) {
++    return 'The certificate of MCloud is not trusted: MCLOUD_CA_PEM or MCLOUD_TLS_PIN of mcloud-agent (./zebrunner.sh doctor)';
++  }
++  if (/^HTTP (403|404|405)\b/.test(reason) && uri.startsWith('https:')) {
++    return (
++      'MCloud does not take the registration of the nodes over TLS (an earlier MCloud): update MCloud on the server ' +
++      '(README.md#grid-of-the-nodes of mcloud)'
++    );
++  }
 +  if (reason.startsWith('the hub ')) {
 +    return 'Check SELENIUM_HOST and SELENIUM_PORT and the network to the hub';
 +  }
@@ -113,7 +144,43 @@ index 7e1f1dc..94d4f11 100644
 +  if (reason.includes('NODE_ALLOWED_NETWORKS')) {
 +    return 'Add the network of STF_PROVIDER_HOST to NODE_ALLOWED_NETWORKS of mcloud-grid';
 +  }
++  if (reason.includes('over TLS or the WireGuard tunnel of MCloud only')) {
++    return 'Update mcloud-agent of this host: it registers the node over TLS (SELENIUM_PROTOCOL=https) or the tunnel';
++  }
 +  return '';
++}
++
++/**
++ * The options of a request to the hub: the TLS trust of MCloud for an https hub (gridAgent), no proxy of the
++ * environment and no redirect (the node token goes to the hub only); throws for an invalid MCLOUD_TLS_PIN
++ */
++function hubRequest(url: string): {options: {httpAgent: Agent; httpsAgent: Agent; proxy: false; maxRedirects: number}; agent: Agent} {
++  const agent = gridAgent(new URL(url));
++  return {options: {httpAgent: agent, httpsAgent: agent, proxy: false, maxRedirects: 0}, agent};
++}
++
++/**
++ * Keeps the hub token of the answer of the hub to the registration, for the requests of the hub to Appium
++ * @param headers - the headers of the answer
++ * @param uri - the hub
++ */
++function takeHubToken(headers: any, uri: string): void {
++  const token = headers?.[HUB_TOKEN_HEADER];
++  if (token === undefined) {
++    if (!hubToken() && process.env.NODE_REGISTRATION_TOKEN) {
++      logger.debug(`[MCLOUD] The hub ${uri} gave no hub token (an earlier mcloud-grid): it sends the node token`);
++    }
++    return;
++  }
++  const previous = hubToken();
++  if (!setHubToken(token)) {
++    logger.warn(`[MCLOUD] The hub ${uri} answered the registration with an invalid hub token: it is ignored`);
++  } else if (previous !== hubToken()) {
++    logger.info(
++      `[MCLOUD] The hub ${uri} gave this node ${previous ? 'a new' : 'its'} hub token: Appium takes the requests ` +
++        `of the hub with it only, not with the node token`,
++    );
++  }
 +}
 +
 +/** @returns the text ending with a period */
@@ -166,14 +233,19 @@ index 7e1f1dc..94d4f11 100644
      return;
    }
 +  const uri = hubUri(hubCfg);
++  let agent: Agent | undefined;
    try {
 -    const {status} = await axios(postOptions);
 -    if (status !== 200) {
 -      throw new Error(`Request failed with code ${status}`);
-+    const response = await axios(postOptions);
++    const request = hubRequest(postOptions.url);
++    agent = request.agent;
++    const response = await axios({...postOptions, ...request.options});
 +    if (response.status !== 200) {
 +      throw Object.assign(new Error(`Request failed with code ${response.status}`), {response});
-+    }
+     }
+-    logger.debug(`Appium successfully registered with the Selenium Grid 3 hub at ` + hubUri(hubCfg));
++    takeHubToken(response.headers, uri);
 +    if (failures.attempts > 0) {
 +      const attempts = failures.attempts;
 +      logger.info(
@@ -181,17 +253,22 @@ index 7e1f1dc..94d4f11 100644
 +      );
 +    } else {
 +      logger.debug(`Appium successfully registered with the Selenium Grid 3 hub at ` + uri);
-     }
--    logger.debug(`Appium successfully registered with the Selenium Grid 3 hub at ` + hubUri(hubCfg));
++    }
 +    Object.assign(failures, noRegistrationFailures());
    } catch (err) {
 -    logger.error(`An attempt to register with the Selenium Grid 3 hub was unsuccessful: ` + (err as Error).message);
++    // a 503 of a registration the hub goes on with: the node finds itself registered later and keeps that registration
++    if ((err as any)?.response?.headers?.[HUB_TOKEN_HEADER] !== undefined) {
++      takeHubToken((err as any).response.headers, uri);
++    }
 +    const reason = registrationFailureReason(err, uri);
-+    logRegistrationFailure(failures, uri, reason, registrationFailureHint(reason, hubCfg.url));
++    logRegistrationFailure(failures, uri, reason, registrationFailureHint(reason, hubCfg.url, uri));
++  } finally {
++    agent?.destroy();
    }
  }
  
-@@ -167,11 +326,12 @@ function postRequest(configHolder: Grid3NodeConfig, addr?: string, port?: number
+@@ -167,11 +396,12 @@ function postRequest(configHolder: Grid3NodeConfig, addr?: string, port?: number
      cfg.id = `http://${cfg.host}:${cfg.port}`;
    }
  
@@ -205,23 +282,26 @@ index 7e1f1dc..94d4f11 100644
    };
  
    if (cfg.register !== true) {
-@@ -189,22 +349,37 @@ function postRequest(configHolder: Grid3NodeConfig, addr?: string, port?: number
+@@ -189,43 +419,73 @@ function postRequest(configHolder: Grid3NodeConfig, addr?: string, port?: number
    }
    // initiate a new Thread
    let first = true;
++  // Fork (Zebrunner): the first registration at once, not after a cycle: Appium takes the requests of the hub with the
++  // hub token of its answer only
 +  // Fork (Zebrunner): a cycle still running (a slow hub) skips the next ones, the registrations do not overlap
 +  let running = false;
 +  const failures = noRegistrationFailures();
    logger.debug(
      `Starting auto-register thread for Selenium Grid 3. ` + `Will try to register every ${registerCycleInterval} ms.`,
    );
-   setInterval(async function registerRetry() {
+-  setInterval(async function registerRetry() {
 -    if (first) {
 -      first = false;
 -      await registerToGrid(regRequest, configHolder);
 -    } else if (!(await isAlreadyRegistered(configHolder))) {
 -      // make the http POST to the Selenium Grid 3 hub for registration
 -      await registerToGrid(regRequest, configHolder);
++  const registerRetry = async function registerRetry(): Promise<void> {
 +    if (running) {
 +      logger.debug(`The previous registration with the grid is still running, this cycle is skipped`);
 +      return;
@@ -238,7 +318,10 @@ index 7e1f1dc..94d4f11 100644
 +    } finally {
 +      running = false;
      }
-   }, registerCycleInterval);
+-  }, registerCycleInterval);
++  };
++  setInterval(registerRetry, registerCycleInterval);
++  void registerRetry();
  }
  
  /** Query the Selenium Grid 3 hub to see if this node id is already registered. */
@@ -250,7 +333,22 @@ index 7e1f1dc..94d4f11 100644
    // check if node is already registered
    const hubCfg = configHolder.configuration;
    if (!hubCfg?.id) {
-@@ -221,11 +396,15 @@ async function isAlreadyRegistered(configHolder: Grid3NodeConfig): Promise<boole
+     return;
+   }
+   const id = hubCfg.id;
++  let agent: Agent | undefined;
+   try {
++    const url = `${hubUri(hubCfg)}${GRID_V3_PROXY_API_PATH}`;
++    const request = hubRequest(url);
++    agent = request.agent;
+     const {data, status} = await axios<Grid3ProxyApiResponse>({
+-      url: `${hubUri(hubCfg)}${GRID_V3_PROXY_API_PATH}`,
++      url,
+       params: {id},
+       timeout: 10000,
++      ...request.options,
+     });
+     if (status !== 200) {
        throw new Error(`Request failed with code ${status}`);
      }
      if (!data.success) {
@@ -267,6 +365,8 @@ index 7e1f1dc..94d4f11 100644
 +    // slow or unavailable hub keeps the registration; only the explicit answer "not registered" registers the node again
 +    logger.warn(`[MCLOUD] Hub down or not responding, registration is kept: ${(err as Error).message}`);
 +    return true;
++  } finally {
++    agent?.destroy();
    }
  }
 diff --git a/packages/base-driver/lib/basedriver/core.ts b/packages/base-driver/lib/basedriver/core.ts
@@ -1325,16 +1425,25 @@ index 0000000..23ed585
 +};
 diff --git a/packages/base-driver/lib/express/mcloud-auth.js b/packages/base-driver/lib/express/mcloud-auth.js
 new file mode 100644
-index 0000000..bda85a1
+index 0000000..ebc9902
 --- /dev/null
 +++ b/packages/base-driver/lib/express/mcloud-auth.js
-@@ -0,0 +1,81 @@
-+// Fork (Zebrunner): Appium of a device answers mcloud-grid only. The hub sends NODE_REGISTRATION_TOKEN (the token the
-+// node registers with) in X-MCloud-Node-Token with every request; the container itself (the healthcheck) needs none.
+@@ -0,0 +1,124 @@
++// Fork (Zebrunner): Appium of a device answers mcloud-grid only; the container itself (the healthcheck) needs nothing.
++// The hub answers the registration of the node (lib/bootstrap/grid-v3-register.ts of appium) with a hub token of the
++// node, derived from NODE_REGISTRATION_TOKEN (the node token of the host, the credential of the host for STF too), and
++// sends it in X-MCloud-Hub-Token with every request: once the node has a hub token, only it is taken. An earlier hub
++// gives none and sends the node token itself in X-MCloud-Node-Token, which is taken until the node gets a hub token.
 +import crypto from 'node:crypto';
 +import {log} from './logger';
 +
 +export const NODE_TOKEN_HEADER = 'x-mcloud-node-token';
++export const HUB_TOKEN_HEADER = 'x-mcloud-hub-token';
++// the hub token of the answer of the hub, shared with lib/bootstrap/grid-v3-register.ts of appium (another package) by
++// this key of the global symbol registry
++const HUB_TOKEN = Symbol.for('zebrunner.mcloud.hubToken');
++const shared = /** @type {Record<symbol, string | undefined>} */ (/** @type {unknown} */ (globalThis));
++const HUB_TOKEN_FORMAT = /^mch1\.[A-Za-z0-9_-]{43}$/;
 +
 +const LOOPBACK_ADDRESSES = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1']);
 +// a refused client retries: it is logged once in a while, the map of the addresses is limited
@@ -1351,17 +1460,51 @@ index 0000000..bda85a1
 +}
 +
 +/**
++ * @param {unknown} sent the value of a header
++ * @param {string} token
++ * @returns {boolean} true if the header is the token
++ */
++function isToken(sent, token) {
++  // the digests have the same length: the comparison takes the same time for any token
++  return typeof sent === 'string' && crypto.timingSafeEqual(sha256(sent.trim()), sha256(token));
++}
++
++/**
++ * Keeps the hub token of the answer of the hub to the registration of the node: from then on the requests of the hub
++ * are taken with it only (not with the node token).
++ * @param {unknown} token the value of X-MCloud-Hub-Token of the answer
++ * @returns {boolean} true if the token is a hub token and is kept
++ */
++export function setHubToken(token) {
++  if (typeof token !== 'string' || !HUB_TOKEN_FORMAT.test(token.trim())) {
++    return false;
++  }
++  shared[HUB_TOKEN] = token.trim();
++  return true;
++}
++
++/**
++ * @returns {string|undefined} the hub token of the node, undefined before the hub gave one
++ */
++export function hubToken() {
++  return shared[HUB_TOKEN];
++}
++
++/**
 + * @param {import('http').IncomingMessage} req
-+ * @returns {boolean} true without NODE_REGISTRATION_TOKEN, for the container itself or with the token in the header
++ * @returns {boolean} true without NODE_REGISTRATION_TOKEN, for the container itself, with the hub token in its header,
++ *   or with the node token in its header while the node has no hub token (an earlier hub)
 + */
 +export function isNodeRequestAuthorized(req) {
 +  const token = (process.env.NODE_REGISTRATION_TOKEN ?? '').trim();
 +  if (!token || LOOPBACK_ADDRESSES.has(req.socket?.remoteAddress ?? '')) {
 +    return true;
 +  }
-+  const sent = req.headers?.[NODE_TOKEN_HEADER];
-+  // the digests have the same length: the comparison takes the same time for any token
-+  return typeof sent === 'string' && crypto.timingSafeEqual(sha256(sent.trim()), sha256(token));
++  const hub = hubToken();
++  if (hub) {
++    return isToken(req.headers?.[HUB_TOKEN_HEADER], hub);
++  }
++  return isToken(req.headers?.[NODE_TOKEN_HEADER], token);
 +}
 +
 +/**
@@ -1378,7 +1521,7 @@ index 0000000..bda85a1
 +    warnedAddresses.clear();
 +  }
 +  warnedAddresses.set(address, now);
-+  log.warn(`[MCLOUD] Refused the requests of ${address}: no node token of mcloud-grid (NODE_REGISTRATION_TOKEN)`);
++  log.warn(`[MCLOUD] Refused the requests of ${address}: no token of mcloud-grid for this node (X-MCloud-Hub-Token)`);
 +}
 +
 +/**
@@ -1458,12 +1601,13 @@ index 6823c0d..7b20e32 100644
      registerTestPages(app, {basePath});
 diff --git a/packages/base-driver/lib/protocol/mcloud-stf.ts b/packages/base-driver/lib/protocol/mcloud-stf.ts
 new file mode 100644
-index 0000000..d51f3f6
+index 0000000..c88e66a
 --- /dev/null
 +++ b/packages/base-driver/lib/protocol/mcloud-stf.ts
-@@ -0,0 +1,192 @@
-+// Fork (Zebrunner): the requests of Appium to the STF API of MCloud (STF_API_URL) with the node token of the host, the
-+// TLS trust of the containers of STF (lib/util/tlspin.ts of zebrunner/stf) that mcloud-agent decides for its node:
+@@ -0,0 +1,223 @@
++// Fork (Zebrunner): the requests of Appium to the STF API of MCloud (STF_API_URL) and to its grid (gridAgent, the
++// registration of the node) with the node token of the host, the TLS trust of the containers of STF
++// (lib/util/tlspin.ts of zebrunner/stf) that mcloud-agent decides for its node:
 +// - MCLOUD_TLS_PIN (base64 of the SHA-256 of the DER SubjectPublicKeyInfo of the certificate of MCloud, as
 +//   `curl --pinnedpubkey sha256//<pin>` takes it; several separated by ';' or ',', with or without `sha256//`;
 +//   mcloud-agent passes the pin of its join string for a self-signed or private-CA certificate): a request goes only to
@@ -1573,13 +1717,7 @@ index 0000000..d51f3f6
 + * The agent of a request to the STF API by the settings of the environment; throws when the request is refused.
 + */
 +export function stfAgent(url: URL, env: NodeJS.ProcessEnv = process.env): http.Agent {
-+  let pins: string[] | null;
-+  try {
-+    pins = parsePins(env.MCLOUD_TLS_PIN);
-+  } catch (err) {
-+    log.error(`[MCLOUD] ${(err as Error).message}: the requests to the STF API are refused`);
-+    throw err;
-+  }
++  const pins = envPins(env, 'the requests to the STF API are refused');
 +  if (url.protocol === 'http:') {
 +    if (pins) {
 +      log.error('[MCLOUD] STF_API_URL is http, MCLOUD_TLS_PIN needs https: the requests to the STF API are refused');
@@ -1590,6 +1728,42 @@ index 0000000..d51f3f6
 +  if (url.protocol !== 'https:') {
 +    throw new Error(`STF_API_URL must be an http or https URL, not ${url.protocol}`);
 +  }
++  return mcloudHttpsAgent(pins, env);
++}
++
++/**
++ * The agent of a request to the grid of MCloud (the registration of the node, SELENIUM_PROTOCOL): https with the TLS
++ * trust of the STF API (the pin, the certificate of MCloud, STF_TLS_INSECURE), as the node token goes with it; http only
++ * where mcloud-agent decided it (the WireGuard tunnel of MCloud). Throws for an invalid pin.
++ */
++export function gridAgent(url: URL, env: NodeJS.ProcessEnv = process.env): http.Agent {
++  const pins = envPins(env, 'the registration with the grid is refused');
++  if (url.protocol === 'http:') {
++    return new http.Agent({keepAlive: false});
++  }
++  if (url.protocol !== 'https:') {
++    throw new Error(`The grid must be an http or https URL, not ${url.protocol}`);
++  }
++  return mcloudHttpsAgent(pins, env);
++}
++
++/**
++ * The pins of MCLOUD_TLS_PIN; an invalid one is logged with the consequence and thrown.
++ */
++function envPins(env: NodeJS.ProcessEnv, refused: string): string[] | null {
++  try {
++    return parsePins(env.MCLOUD_TLS_PIN);
++  } catch (err) {
++    log.error(`[MCLOUD] ${(err as Error).message}: ${refused}`);
++    throw err;
++  }
++}
++
++/**
++ * The https agent of MCloud: the pinned key, else the certificate verified with the CAs of Node.js and MCLOUD_CA_PEM,
++ * without the verification with STF_TLS_INSECURE=true.
++ */
++function mcloudHttpsAgent(pins: string[] | null, env: NodeJS.ProcessEnv): http.Agent {
 +  if (pins) {
 +    return new PinnedAgent(pins);
 +  }

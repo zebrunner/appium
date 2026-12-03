@@ -1,7 +1,9 @@
 // Shared helpers of the patch tests, run with `node --test` inside the image (tests/patch_test.sh)
 import {createRequire} from 'node:module';
+import {execFileSync} from 'node:child_process';
 import fs from 'node:fs';
 import http from 'node:http';
+import https from 'node:https';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -106,3 +108,44 @@ export async function startDriverServer(driver) {
 }
 
 export const W3C_CAPS = (caps = {}) => ({alwaysMatch: {platformName: 'Fake', ...caps}, firstMatch: [{}]});
+
+// mcloudStf(): the module of the TLS of MCloud of the patched base driver (mcloud-stf.ts)
+export const mcloudStf = () => require(path.join(BASE_DRIVER_DIR, 'build/lib/protocol/mcloud-stf.js'));
+
+// certificate <name>: a self-signed certificate of 127.0.0.1 with a key of its own, {key, cert, pin}
+export function certificate(name) {
+  const dir = tmpDir(`tls-${name}`);
+  execFileSync('openssl', ['req', '-x509', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:prime256v1', '-nodes',
+    '-keyout', path.join(dir, 'key.pem'), '-out', path.join(dir, 'cert.pem'), '-days', '1', '-subj', '/CN=127.0.0.1',
+    '-addext', 'subjectAltName=IP:127.0.0.1'], {stdio: 'ignore'});
+  const cert = fs.readFileSync(path.join(dir, 'cert.pem'), 'utf8');
+  const der = Buffer.from(cert.replace(/-----[^-]+-----/g, '').replace(/\s+/g, ''), 'base64');
+  return {key: fs.readFileSync(path.join(dir, 'key.pem'), 'utf8'), cert, pin: mcloudStf().spkiPin(der)};
+}
+
+// listenTls <certificate> [handler]: an https server of 127.0.0.1, {url, requests, close}
+export async function listenTls({key, cert}, handler) {
+  const requests = [];
+  const server = https.createServer({key, cert}, (req, res) => {
+    let body = '';
+    req.on('data', (chunk) => (body += chunk));
+    req.on('end', () => {
+      requests.push({method: req.method, url: req.url, headers: req.headers, body});
+      if (handler) {
+        handler(req, res);
+        return;
+      }
+      res.writeHead(200, {'content-type': 'application/json'});
+      res.end('{"success": true}');
+    });
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  return {
+    url: `https://127.0.0.1:${server.address().port}`,
+    requests,
+    close: () => {
+      server.closeAllConnections();
+      return new Promise((resolve) => server.close(resolve));
+    },
+  };
+}

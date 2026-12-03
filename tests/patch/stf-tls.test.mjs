@@ -2,53 +2,12 @@
 // a verified certificate (the CAs of Node.js, MCLOUD_CA_PEM), STF_TLS_INSECURE for these requests only
 import {test, describe, before, after, beforeEach} from 'node:test';
 import assert from 'node:assert/strict';
-import {execFileSync} from 'node:child_process';
 import {createRequire} from 'node:module';
-import fs from 'node:fs';
-import https from 'node:https';
 import path from 'node:path';
-import {BASE_DRIVER_DIR, baseDriver, listen, request, startDriverServer, tmpDir, withEnv} from './common.mjs';
+import {BASE_DRIVER_DIR, baseDriver, certificate, listen, listenTls, request, startDriverServer, withEnv} from './common.mjs';
 
 const require = createRequire(import.meta.url);
 const stf = require(path.join(BASE_DRIVER_DIR, 'build/lib/protocol/mcloud-stf.js'));
-
-// certificate <name>: a self-signed certificate of 127.0.0.1 with a key of its own, {key, cert, pin}
-function certificate(name) {
-  const dir = tmpDir(`tls-${name}`);
-  execFileSync('openssl', ['req', '-x509', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:prime256v1', '-nodes',
-    '-keyout', path.join(dir, 'key.pem'), '-out', path.join(dir, 'cert.pem'), '-days', '1', '-subj', '/CN=127.0.0.1',
-    '-addext', 'subjectAltName=IP:127.0.0.1'], {stdio: 'ignore'});
-  const cert = fs.readFileSync(path.join(dir, 'cert.pem'), 'utf8');
-  const der = Buffer.from(cert.replace(/-----[^-]+-----/g, '').replace(/\s+/g, ''), 'base64');
-  return {key: fs.readFileSync(path.join(dir, 'key.pem'), 'utf8'), cert, pin: stf.spkiPin(der)};
-}
-
-// listenTls <certificate> [handler]: an https server of 127.0.0.1, {url, requests, close}
-async function listenTls({key, cert}, handler) {
-  const requests = [];
-  const server = https.createServer({key, cert}, (req, res) => {
-    let body = '';
-    req.on('data', (chunk) => (body += chunk));
-    req.on('end', () => {
-      requests.push({method: req.method, url: req.url, headers: req.headers, body});
-      if (handler) {
-        handler(req, res);
-        return;
-      }
-      res.writeHead(200, {'content-type': 'application/json'});
-      res.end('{"success": true}');
-    });
-  });
-  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
-  return {
-    url: `https://127.0.0.1:${server.address().port}`,
-    requests,
-    close: () => {
-      server.closeAllConnections();
-      return new Promise((resolve) => server.close(resolve));
-    },
-  };
-}
 
 const TLS_ENV = {MCLOUD_TLS_PIN: undefined, MCLOUD_CA_PEM: undefined, STF_TLS_INSECURE: undefined};
 const put = (url) => stf.stfRequest(url, {method: 'PUT', headers: {'Authorization': 'Bearer node-token'}, body: '{}'});

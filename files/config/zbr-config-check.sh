@@ -35,6 +35,8 @@ requireNumber UNREGISTER_IF_STILL_DOWN_AFTER
 if [[ "$CONNECT_TO_GRID" == "true" ]]; then
   requireValue SELENIUM_HOST "with CONNECT_TO_GRID=true"
   requireNumber SELENIUM_PORT "with CONNECT_TO_GRID=true"
+  [[ "${SELENIUM_PROTOCOL:-http}" =~ ^(http|https)$ ]] ||
+    invalidVar "SELENIUM_PROTOCOL must be http or https with CONNECT_TO_GRID=true, got '${SELENIUM_PROTOCOL}'"
   requireValue STF_PROVIDER_HOST "with CONNECT_TO_GRID=true"
   requireNumber ADB_PORT "with CONNECT_TO_GRID=true"
 fi

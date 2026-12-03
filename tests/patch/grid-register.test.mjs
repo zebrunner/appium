@@ -59,8 +59,9 @@ describe('grid registration', () => {
         4723,
         '/wd/hub',
       );
-      mock.timers.tick(CYCLE);
+      // the first registration at once, without a cycle; the cycles skip it while it runs
       await until(() => registrations() === 1);
+      await sleep(1000);
 
       for (answer of ['down', 'error', 'yes']) {
         await cycle();
@@ -140,10 +141,14 @@ describe('the registration requests', () => {
         4723,
         '/wd/hub',
       );
-      mock.timers.tick(CYCLE);
+      // the first registration at once, without a cycle; answered before the hub is closed
       await until(() => sent.some((config) => config.url.endsWith('/grid/register')));
-      const {timeout} = sent.find((config) => config.url.endsWith('/grid/register'));
+      await until(() => hub.requests.some((r) => r.url.startsWith('/grid/register')));
+      await sleep(500);
+      const {timeout, proxy, maxRedirects} = sent.find((config) => config.url.endsWith('/grid/register'));
       assert.ok(timeout > 0 && timeout <= 120000, `the timeout of the registration: ${timeout}`);
+      assert.equal(proxy, false, 'no proxy of the environment gets the node token');
+      assert.equal(maxRedirects, 0, 'no redirect takes the node token elsewhere');
     } finally {
       mock.timers.reset();
       axios.interceptors.request.eject(interceptor);
@@ -346,7 +351,8 @@ describe('the log of a refused grid registration', () => {
         4723,
         '/wd/hub',
       );
-      await cycle();
+      // the first registration at once, without a cycle
+      await until(() => attempts() === 1 && log.error.length === 1);
       assert.deepEqual(log.error, [refused(NOT_REACHABLE, notReachableHint)]);
 
       // 4 and 8 minutes later: the same reason at debug level only
