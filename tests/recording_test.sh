@@ -86,6 +86,9 @@ check_not_contains "SHARE_WDA_LOG=false: an empty WDA log is not logged" "emptie
 share_wda w3 true "wda w3"
 check "SHARE_WDA_LOG=true: the WDA log is shared and emptied" "wda w3|" "$(cat "$LOG_DIR/w3/wda.log")|$(cat "$WDA_LOG_FILE")"
 check_contains "SHARE_WDA_LOG=true: the shared WDA log is logged" "Sharing file: $WDA_LOG_FILE" "$(cat "$WORK/share.log")"
+share_wda w4 TRUE "wda w4"
+check "SHARE_WDA_LOG=TRUE: the WDA log is shared and emptied, as the connector reads it in any case" "wda w4|" \
+  "$(cat "$LOG_DIR/w4/wda.log" 2> /dev/null)|$(cat "$WDA_LOG_FILE")"
 rm -f "$WDA_LOG_FILE"
 
 reset_state
