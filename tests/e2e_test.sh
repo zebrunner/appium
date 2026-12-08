@@ -214,7 +214,7 @@ fi
 section "ios recording"
 line="$(fake_log_lines)"
 # the files of LOG_DIR named by the session id are its reports, the others (e.g. of the connector) stay (appium#519),
-# the WDA log is shared only with SHARE_WDA_LOG=true
+# the WDA log is shared only with SHARE_WDA_LOG=true, otherwise it is emptied (an older connector writes it anyway)
 docker exec "$IOS" bash -c 'touch /tmp/log/.recording-artifact-ios-1; echo report > /tmp/log/ios-1-report.txt; echo tunnel > /tmp/log/tunnel.log; echo wda > /tmp/log/wda.log'
 sleep 8
 docker exec "$IOS" rm -f /tmp/log/.recording-artifact-ios-1
@@ -223,7 +223,7 @@ check "a session: the files of LOG_DIR named by the session id are moved to the 
   "$(docker exec "$IOS" bash -c 'echo "$(cat /tmp/log/ios-1/ios-1-report.txt)|$(test -e /tmp/log/ios-1-report.txt && echo yes || echo no)"')"
 check "a session: the other files of LOG_DIR (the connector) stay" "tunnel|no" \
   "$(docker exec "$IOS" bash -c 'echo "$(cat /tmp/log/tunnel.log)|$(test -e /tmp/log/ios-1/tunnel.log && echo yes || echo no)"')"
-check "a session: the WDA log is not shared by default" "no|wda" \
+check "a session: the WDA log is not shared and emptied by default" "no|" \
   "$(docker exec "$IOS" bash -c 'echo "$(test -e /tmp/log/ios-1/wda.log && echo yes || echo no)|$(cat /tmp/log/wda.log)"')"
 check_contains "the video is read from the WDA MJPEG server" "[MJPEG] client connected" \
   "$(docker logs "$FAKE" 2>&1 | tail -n +"$((line + 1))")"
