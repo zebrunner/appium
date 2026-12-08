@@ -186,7 +186,7 @@ On iOS the video is the stream of the WDA MJPEG server, which sends a frame only
 | `DEVICE_LOCATION` | | the location of the device on the card, e.g. the farm and the shelf |
 | `IMAGE_VERSION` | the `VERSION` of the build | the version of the image on the card and in the first log line |
 | `ROUTER_UUID` | | the marker name instead of the session id, the id of an external orchestrator of the device (e.g. on-demand emulators) |
-| `WDA_LOG_FILE`, `SHARE_WDA_LOG` | `/tmp/log/wda.log`, `false` | iOS: share the WDA log with the session artifacts |
+| `WDA_LOG_FILE`, `SHARE_WDA_LOG` | `/tmp/log/wda.log`, `false` | iOS, the WebDriverAgent log written by the iOS connector into the shared `/tmp/log`; the same `SHARE_WDA_LOG` is given to both containers. `true`: the connector writes the WDA log and each session gets it in its artifacts (`wda.log`); `false`: no WDA log, the WDA log of an older connector (written whatever `SHARE_WDA_LOG` is) is emptied at the end of each session |
 
 A session with the `appium:mcloudExternalRecording: true` capability creates no marker: the recording is managed by the client.
 

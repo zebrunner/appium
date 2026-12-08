@@ -182,6 +182,10 @@ share() {
     logger "INFO" "[Share] Sharing file: ${WDA_LOG_FILE}"
     cp "${WDA_LOG_FILE}" "${LOG_DIR}/${artifactId}/wda.log"
     : > "${WDA_LOG_FILE}"
+  elif [[ -s "${WDA_LOG_FILE}" ]]; then
+    # an older iOS connector writes the WDA log whatever SHARE_WDA_LOG is: nobody else empties it
+    logger "INFO" "[Share] WDA log ${WDA_LOG_FILE} is not shared (SHARE_WDA_LOG=${SHARE_WDA_LOG}), emptied"
+    : > "${WDA_LOG_FILE}"
   fi
 
   # the other files of the session in LOG_DIR: named by its id (<id>.<ext>, <id>-<name>, <id>_<name>); LOG_DIR is shared

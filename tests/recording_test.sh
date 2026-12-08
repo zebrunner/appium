@@ -67,6 +67,27 @@ check "the shared recording is registered for the uploader" "artifactId=s1" "$(c
 check "the marker and the lock of the share are removed" "no|no" \
   "$(test -e "$LOG_DIR/.recording-artifact-s1" && echo yes || echo no)|$(test -e "$LOG_DIR/.sharing-artifact-s1" && echo yes || echo no)"
 
+# share_wda <id> <SHARE_WDA_LOG> <content of the WDA log>: shares a session with the WDA log written by the connector
+share_wda() {
+  reset_state
+  echo "session $1" > "$TASK_LOG"
+  touch "$LOG_DIR/.recording-artifact-$1"
+  printf '%s' "$3" > "$WDA_LOG_FILE"
+  SHARE_WDA_LOG="$2" share "$1" > "$WORK/share.log" 2>&1
+}
+share_wda w1 false "wda w1"
+check "SHARE_WDA_LOG=false: the WDA log is not shared" "no" "$(test -e "$LOG_DIR/w1/wda.log" && echo yes || echo no)"
+check "SHARE_WDA_LOG=false: the WDA log of an older connector is emptied" "yes|" \
+  "$(test -f "$WDA_LOG_FILE" && echo yes || echo no)|$(cat "$WDA_LOG_FILE")"
+check_contains "SHARE_WDA_LOG=false: the emptied WDA log is logged" "is not shared (SHARE_WDA_LOG=false), emptied" "$(cat "$WORK/share.log")"
+check "SHARE_WDA_LOG=false: the session is shared" "session w1" "$(cat "$LOG_DIR/w1/session.log")"
+share_wda w2 false ""
+check_not_contains "SHARE_WDA_LOG=false: an empty WDA log is not logged" "emptied" "$(cat "$WORK/share.log")"
+share_wda w3 true "wda w3"
+check "SHARE_WDA_LOG=true: the WDA log is shared and emptied" "wda w3|" "$(cat "$LOG_DIR/w3/wda.log")|$(cat "$WDA_LOG_FILE")"
+check_contains "SHARE_WDA_LOG=true: the shared WDA log is logged" "Sharing file: $WDA_LOG_FILE" "$(cat "$WORK/share.log")"
+rm -f "$WDA_LOG_FILE"
+
 reset_state
 echo "session s4" > "$TASK_LOG"
 touch "$LOG_DIR/.recording-artifact-s4"
