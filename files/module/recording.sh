@@ -178,9 +178,14 @@ share() {
   # do not move otherwise in global loop we should add extra verification on file presense
   : > "${TASK_LOG}"
 
-  if [[ -f "${WDA_LOG_FILE}" ]] && [[ "${SHARE_WDA_LOG}" == "true" ]]; then
+  # in any case, as the iOS connector reads the same SHARE_WDA_LOG
+  if [[ -f "${WDA_LOG_FILE}" ]] && [[ "${SHARE_WDA_LOG}" == [Tt][Rr][Uu][Ee] ]]; then
     logger "INFO" "[Share] Sharing file: ${WDA_LOG_FILE}"
     cp "${WDA_LOG_FILE}" "${LOG_DIR}/${artifactId}/wda.log"
+    : > "${WDA_LOG_FILE}"
+  elif [[ -s "${WDA_LOG_FILE}" ]]; then
+    # an older iOS connector writes the WDA log whatever SHARE_WDA_LOG is: nobody else empties it
+    logger "INFO" "[Share] WDA log ${WDA_LOG_FILE} is not shared (SHARE_WDA_LOG=${SHARE_WDA_LOG}), emptied"
     : > "${WDA_LOG_FILE}"
   fi
 
