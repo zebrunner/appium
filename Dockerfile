@@ -133,6 +133,9 @@ ENV \
     APPIUM_APP_FETCH_RETRIES=3 \
     APPIUM_APPS_MAX_AGE=7 \
     APPIUM_APPS_MIN_FREE=10 \
+    # the prepared copies of the apps of the sessions in the container (e.g. the .app unzipped into /tmp)
+    APPIUM_APPS_CACHE_MAX_ITEMS=8 \
+    APPIUM_APPS_CACHE_MAX_AGE=1440 \
     APPIUM_CLI="" \
     APPIUM_APP_SIZE_DISABLE=false \
     APPIUM_PLUGINS="" \
