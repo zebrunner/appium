@@ -519,14 +519,15 @@ index 868b542..ab89867 100644
      clearBidiSubscriptions(this);
    }
 diff --git a/packages/base-driver/lib/basedriver/helpers.ts b/packages/base-driver/lib/basedriver/helpers.ts
-index a7f78fe..0301e20 100644
+index a7f78fe..b2b572a 100644
 --- a/packages/base-driver/lib/basedriver/helpers.ts
 +++ b/packages/base-driver/lib/basedriver/helpers.ts
-@@ -11,6 +11,17 @@ import {LRUCache} from 'lru-cache';
+@@ -11,6 +11,18 @@ import {LRUCache} from 'lru-cache';
  import type {PackageJson} from 'type-fest';
  
  import {log as logger} from './logger';
 +import {
++  appCacheKey,
 +  checkStoredApp,
 +  evictSharedApps,
 +  getLocalAppsFolder,
@@ -540,11 +541,19 @@ index a7f78fe..0301e20 100644
  
  // for compat with running tests transpiled and in-place
  export const BASEDRIVER_VER = readBaseDriverVersion();
-@@ -28,7 +39,10 @@ const APPLICATIONS_CACHE = new LRUCache<string, CachedAppInfoEntry>({
+@@ -26,9 +38,16 @@ const APPLICATIONS_CACHE = new LRUCache<string, CachedAppInfoEntry>({
+   max: MAX_CACHED_APPS,
+   ttl: CACHED_APPS_MAX_AGE_MS, // expire after 24 hours
    updateAgeOnGet: true,
-   dispose: ({fullPath}, app) => {
-     logger.info(`The application '${app}' cached at '${fullPath}' has ` + `expired after ${CACHED_APPS_MAX_AGE_MS}ms`);
+-  dispose: ({fullPath}, app) => {
+-    logger.info(`The application '${app}' cached at '${fullPath}' has ` + `expired after ${CACHED_APPS_MAX_AGE_MS}ms`);
 -    if (fullPath) {
++  // [MCLOUD] an expired app is removed when it expires, not when its url comes again: a url of a single session (e.g.
++  // a new signature or token in every session) never comes again
++  ttlAutopurge: true,
++  dispose: ({fullPath}, app, reason) => {
++    // [MCLOUD] the reason: 'evict' (more than APPIUM_APPS_CACHE_MAX_ITEMS apps), 'expire', 'delete' (a damaged copy)
++    logger.info(`[MCLOUD] The application '${app}' cached at '${fullPath}' leaves the cache: ${reason}`);
 +    if (fullPath && isInSharedStorage(fullPath)) {
 +      logger.info(`[MCLOUD] APPLICATIONS_CACHE setting. Keeping the file of the shared storage: ${fullPath}`);
 +    } else if (fullPath) {
@@ -552,7 +561,7 @@ index a7f78fe..0301e20 100644
        void fs.rimraf(fullPath);
      }
    },
-@@ -51,13 +65,17 @@ process.on('exit', () => {
+@@ -51,13 +70,17 @@ process.on('exit', () => {
      return;
    }
  
@@ -571,7 +580,7 @@ index a7f78fe..0301e20 100644
        fs.rimrafSync(appPath);
      } catch (e) {
        logger.warn((e as Error).message);
-@@ -127,6 +145,7 @@ export async function configureApp(
+@@ -127,6 +150,7 @@ export async function configureApp(
    let newApp = app;
    const originalAppLink = app;
    let packageHash: string | null = null;
@@ -579,7 +588,7 @@ index a7f78fe..0301e20 100644
    let headers: AxiosResponseHeaders | RawAxiosRequestHeaders | undefined;
    const remoteAppProps: RemoteAppProps = {
      lastModified: null,
-@@ -186,45 +205,247 @@ export async function configureApp(
+@@ -186,45 +210,247 @@ export async function configureApp(
              }
            }
          }
@@ -860,24 +869,29 @@ index a7f78fe..0301e20 100644
            stream.destroy();
          }
        }
-@@ -249,7 +470,15 @@ export async function configureApp(
+@@ -249,7 +475,10 @@ export async function configureApp(
  
      const storeAppInCache = async (appPathToCache: string): Promise<string> => {
        const cachedFullPath = cachedAppInfo?.fullPath;
 -      if (cachedFullPath && cachedFullPath !== appPathToCache) {
-+      // [MCLOUD] We control actuality of the file in custom logic.
-+      // so no need to remove file physically from shared location when updating Appium cache.
-+      if (
-+        cachedFullPath &&
-+        cachedFullPath !== appPathToCache &&
-+        localAppsFolder === undefined &&
-+        !isInSharedStorage(cachedFullPath)
-+      ) {
++      // [MCLOUD] the replaced copy of the app goes (e.g. the .app unzipped from the previous build of the url), a file
++      // of the shared storage stays: the storage keeps it up to date itself
++      if (cachedFullPath && cachedFullPath !== appPathToCache && !isInSharedStorage(cachedFullPath)) {
 +        logger.info(`[MCLOUD] storeAppInCache(). Deleting files by path: ${cachedFullPath}`);
          await fs.rimraf(cachedFullPath);
        }
        const integrity: {file?: string; folder?: number} = {};
-@@ -592,6 +821,33 @@ async function isAppIntegrityOk(
+@@ -415,7 +644,8 @@ function isSupportedUrl(app: string): boolean {
+  */
+ function toCacheKey(app: string): string {
+   if (!isEnvOptionEnabled('APPIUM_APPS_CACHE_IGNORE_URL_QUERY') || !isSupportedUrl(app)) {
+-    return app;
++    // [MCLOUD] a signed url is keyed by its object, not by its signature (appCacheKey)
++    return appCacheKey(app);
+   }
+   try {
+     const parsed = parseAppLink(app);
+@@ -592,6 +822,33 @@ async function isAppIntegrityOk(
      : (await calculateFileIntegrity(currentPath)) === expectedIntegrity?.file;
  }
  
@@ -913,10 +927,10 @@ index a7f78fe..0301e20 100644
      return defaultValue;
 diff --git a/packages/base-driver/lib/basedriver/mcloud-utils.ts b/packages/base-driver/lib/basedriver/mcloud-utils.ts
 new file mode 100644
-index 0000000..23ed585
+index 0000000..88d9951
 --- /dev/null
 +++ b/packages/base-driver/lib/basedriver/mcloud-utils.ts
-@@ -0,0 +1,506 @@
+@@ -0,0 +1,528 @@
 +import {fs} from '@appium/support';
 +import * as path from 'path';
 +import axios from 'axios';
@@ -1183,6 +1197,31 @@ index 0000000..23ed585
 +    || (names.has('sig') && (names.has('se') || names.has('si')));
 +}
 +
++// the object of a signed url: the url without the signature parameters (the other ones sorted), the same for every
++// signature of the object
++function unsignedUrl(parsed: URL): string {
++  const params = [...parsed.searchParams.entries()]
++    .filter(([name]) => !SIGNATURE_PARAMS.has(name.toLowerCase()))
++    .map(([name, value]) => `${encodeURIComponent(name)}=${encodeURIComponent(value)}`)
++    .sort();
++  return `${parsed.protocol}//${parsed.host}${parsed.pathname}?${params.join('&')}`;
++}
++
++// the key of the in-memory cache of Appium (APPLICATIONS_CACHE) for an app url: a signed url is keyed by its object
++// (unsignedUrl), so the sessions of new signatures of the same app reuse its prepared copy (e.g. the .app unzipped
++// into /tmp) instead of preparing a new one each; any other url is its own key. The response decides as for any url:
++// the request of the session is conditional on the validators of the cached app (If-None-Match, If-Modified-Since)
++// and the driver checks the hash of the package (onPostProcess)
++function appCacheKey(url: string): string {
++  let parsed: URL;
++  try {
++    parsed = new URL(url);
++  } catch {
++    return url;
++  }
++  return ['http:', 'https:'].includes(parsed.protocol) && isSignedUrl(parsed) ? unsignedUrl(parsed) : url;
++}
++
 +function sha256(text: string): string {
 +  return crypto.createHash('sha256').update(text).digest('hex');
 +}
@@ -1205,12 +1244,8 @@ index 0000000..23ed585
 +  let key: StoredAppKey = 'url';
 +  let source = `url\n${parsed.href}`;
 +  if (isSignedUrl(parsed) && isStrongEtag(headerValue(headers, 'etag'))) {
-+    const params = [...parsed.searchParams.entries()]
-+      .filter(([name]) => !SIGNATURE_PARAMS.has(name.toLowerCase()))
-+      .map(([name, value]) => `${encodeURIComponent(name)}=${encodeURIComponent(value)}`)
-+      .sort();
 +    key = 'signed';
-+    source = `signed\n${parsed.protocol}//${parsed.host}${parsed.pathname}?${params.join('&')}`;
++    source = `signed\n${unsignedUrl(parsed)}`;
 +  }
 +  const appsDir = path.resolve(await getLocalAppsFolder() as string);
 +  const file = path.resolve(appsDir, parsed.host, sha256(source), name);
@@ -1409,6 +1444,7 @@ index 0000000..23ed585
 +
 +export {
 +  toError,
++  appCacheKey,
 +  isInSharedStorage,
 +  touchSharedApp,
 +  evictSharedApps,
