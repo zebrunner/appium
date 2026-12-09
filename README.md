@@ -43,9 +43,9 @@ A new version of a module is set in its `package.json`, then `make npm-locks` (`
 ## Build
 
 ```bash
-make build VERSION=3.2                          # public.ecr.aws/zebrunner/appium:3.2, the `appium` stage
-make build VERSION=3.2-img TARGET=appium-image  # plus the Appium images plugin and sharp
-make push VERSION=3.2                           # built by docker buildx and pushed: docker login public.ecr.aws first
+make build VERSION=3.1.2                          # public.ecr.aws/zebrunner/appium:3.1.2, the `appium` stage
+make build VERSION=3.1.2-img TARGET=appium-image  # plus the Appium images plugin and sharp
+make push VERSION=3.1.2                           # built by docker buildx and pushed: docker login public.ecr.aws first
 ```
 
 The image is `linux/amd64` only: the build of another platform is rejected, on Apple Silicon it is built emulated.
