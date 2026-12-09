@@ -283,8 +283,10 @@ LABEL org.opencontainers.image.title="Zebrunner MCloud Appium" \
 ENTRYPOINT []
 CMD ["/opt/entrypoint/entrypoint.sh"]
 
-# Appium starts in 10-30 s, an iOS container waits for WDA up to DEVICE_TIMEOUT
-HEALTHCHECK --interval=10s --timeout=10s --start-period=60s --retries=3 CMD ["healthcheck"]
+# Appium starts in 10-30 s, an iOS container waits for WDA up to DEVICE_TIMEOUT; every 5 s while the container starts,
+# then every 30 s: docker does not act on unhealthy, and every check is a docker exec of ~60 ms of CPU, which adds up on a
+# host with many devices (the connector reconnects an offline Android device itself every ADB_POLLING_SEC)
+HEALTHCHECK --interval=30s --timeout=10s --start-period=60s --start-interval=5s --retries=3 CMD ["healthcheck"]
 
 # ==============================
 # Stage 2 - Appium Image Plugin
