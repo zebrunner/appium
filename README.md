@@ -43,9 +43,9 @@ A new version of a module is set in its `package.json`, then `make npm-locks` (`
 ## Build
 
 ```bash
-make build VERSION=3.1.2                          # public.ecr.aws/zebrunner/appium:3.1.2, the `appium` stage
-make build VERSION=3.1.2-img TARGET=appium-image  # plus the Appium images plugin and sharp
-make push VERSION=3.1.2                           # built by docker buildx and pushed: docker login public.ecr.aws first
+make build VERSION=3.1.3                          # public.ecr.aws/zebrunner/appium:3.1.3, the `appium` stage
+make build VERSION=3.1.3-img TARGET=appium-image  # plus the Appium images plugin and sharp
+make push VERSION=3.1.3                           # built by docker buildx and pushed: docker login public.ecr.aws first
 ```
 
 The image is `linux/amd64` only: the build of another platform is rejected, on Apple Silicon it is built emulated.
@@ -53,7 +53,7 @@ The image is `linux/amd64` only: the build of another platform is rejected, on A
 default, required by `push`). `make push` uses the buildx builder `mcloud` (docker-container driver), which it creates
 once.
 
-The file `VERSION` is the release in work (bumped by hand after a release, CONVENTIONS.md#versions). The `publish` job of CI pushes the image of every merge into `develop` after all the checks passed: `public.ecr.aws/zebrunner/appium:<VERSION>-develop-<sha>` (7 characters of the commit) and `<VERSION>-develop-latest`, the newest commit of `develop`. The platform is pushed by digest (`PUSH_OUTPUT` of `make push`), then the job tags it. A release is the tag `<VERSION>` of a merge of `develop` into `main` (CONVENTIONS.md#versions): its CI pushes `public.ecr.aws/zebrunner/appium:<VERSION>` and creates the GitHub release.
+The file `VERSION` is the release in work (bumped by hand after a release, CONVENTIONS.md#versions). The `publish` job of CI pushes the image of every merge into `develop` after all the checks passed: `public.ecr.aws/zebrunner/appium:<VERSION>-develop-latest`, the newest commit of `develop` and the only image of `develop` kept (its label `org.opencontainers.image.version` is `<VERSION>-develop-<sha>`, 7 characters of the commit; the earlier ones are deleted). The platform is pushed by digest (`PUSH_OUTPUT` of `make push`), then the job tags it. A release is the tag `<VERSION>` of a merge of `develop` into `main` (CONVENTIONS.md#versions): its CI pushes `public.ecr.aws/zebrunner/appium:<VERSION>` and creates the GitHub release.
 
 ## Run
 
@@ -315,7 +315,7 @@ The patch is kept twice: `files/patch/appium-<version>.diff` for the Appium sour
 
 ## Exit codes and health
 
-- The docker healthcheck (every 10 s, after a 60 s start period) requires the Appium status; an offline Android device gets `adb reconnect` and is unhealthy when it stays offline (an iOS container has no adb).
+- The docker healthcheck requires the Appium status; an offline Android device gets `adb reconnect` and is unhealthy when it stays offline (an iOS container has no adb; the Android connector reconnects an offline device itself every `ADB_POLLING_SEC`). It runs every 5 s during the start period of 60 s (`--start-interval`, Docker Engine 25+; an older engine checks every 30 s from the start), then every 30 s: docker does not act on `unhealthy`, and every check is a `docker exec` of ~60 ms of CPU, which adds up on a host with many devices.
 - The container exits with `1` whenever Appium exits, so the `on-failure` restart policy starts it again. Appium exits with `101` when mcloud-grid finds the device or WDA down (`/status-adb`, `/status-wda` with `exitCode`): the container then waits `UNREGISTER_IF_STILL_DOWN_AFTER` plus 15 s for the hub to unregister the node.
 - An invalid configuration ends the container with `0` before anything starts, so the `on-failure` restart policy does not restart it (a restart does not fix it): every invalid variable is logged as `Invalid configuration: <variable> ...` (`files/config/zbr-config-check.sh`: a number for `APPIUM_PORT` and `UNREGISTER_IF_STILL_DOWN_AFTER`; with `CONNECT_TO_GRID=true` `SELENIUM_HOST`, `STF_PROVIDER_HOST`, a number for `SELENIUM_PORT` and `ADB_PORT` and `http` or `https` for `SELENIUM_PROTOCOL`; with `DEFAULT_CAPABILITIES=true` the ports of the platform and `CHROME_OPTIONS`). An iOS container ends with `1` when WebDriverAgent does not answer in `DEVICE_TIMEOUT`.
 - `DEBUG=true` keeps an ending container for `DEBUG_TIMEOUT` seconds to look into it.

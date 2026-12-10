@@ -1,0 +1,1 @@
+Appium of Zebrunner MCloud for real Android and iOS devices, Android TV, Apple TV, emulators and simulators, with STF integration, video recording of every session and a shared cache of the apps.
