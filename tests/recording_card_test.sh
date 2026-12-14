@@ -34,12 +34,12 @@ info() {
 }
 
 section "the details of an Android session"
-export PLATFORM_NAME=android PLATFORM_VERSION=15 DEVICETYPE=Phone DEVICE_NAME=Pixel_9 DEVICE_UDID=51160DLAQ008LF
+export PLATFORM_NAME=android PLATFORM_VERSION=15 DEVICETYPE=Phone DEVICE_NAME=Pixel_9 DEVICE_UDID=00000FAKE000AA
 id="card-test-$$-a"
 sessions '{"platformName":"Android","appium:appPackage":"com.example.app","appium:name":"Login smoke","zebrunner:name":"later"}' "$id"
 touch "$LOG_DIR/.recording-artifact-$id"
 collectSessionInfo "$id"
-check "the device, the OS and the node" "Pixel_9|51160DLAQ008LF|android|15|10.0.0.5:4723|hub:4444" \
+check "the device, the OS and the node" "Pixel_9|00000FAKE000AA|android|15|10.0.0.5:4723|hub:4444" \
   "$(info "$id" deviceName)|$(info "$id" udid)|$(info "$id" platform)|$(info "$id" platformVersion)|$(info "$id" node)|$(info "$id" hub)"
 check "the model and the API level from adb" "Google Pixel 9|35" "$(info "$id" model)|$(info "$id" api)"
 check "the test is the first capability set of RECORDING_TEST_CAPS" "Login smoke" "$(info "$id" test)"
@@ -74,7 +74,7 @@ started=2026-11-12 16:43:10
 platform=android
 platformVersion=15
 deviceName=Pixel_9
-udid=51160DLAQ008LF
+udid=00000FAKE000AA
 node=10.0.0.5:4723
 image=3.2 (Appium 3.9.1)
 model=Google Pixel 9
@@ -87,7 +87,7 @@ check "the labels in order, the empty ones skipped" "Session|s-1
 App|com.example.app 26.46.0
 Device|Pixel_9 - Google Pixel 9
 OS|Android 15 (API 35)
-UDID|51160DLAQ008LF
+UDID|00000FAKE000AA
 Started|2026-11-12 16:43:10 UTC
 Ended|2026-11-12 16:43:20 UTC (00:00:10)
 Node|10.0.0.5:4723
