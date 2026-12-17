@@ -60,11 +60,12 @@ if [[ "${PLATFORM_NAME}" == "ios" ]]; then
   if [[ "$(printf '%s' "$DEVICE_CONNECTION" | tr '[:upper:]' '[:lower:]')" == "ios-sim" ]]; then
     simulator=true
   fi
-  # a real device without usbmuxd (WIRELESS=true): no mjpegServerPort, XCUITest fails the session when it cannot
-  # forward the requested port to the device and it has no channel to it (no usbmuxd, no RemoteXPC tunnel); without
-  # the capability it only warns. The video reads the MJPEG server of WDA at WDA_HOST:MJPEG_PORT directly.
+  # a real device: no mjpegServerPort. XCUITest 12 forwards the requested port through appium-ios-remotexpc on
+  # iOS 18+ and fails the session when it has no RemoteXPC tunnel ('Cannot create port forwarder via RemoteXPC
+  # tunnel'), it does not fall back to usbmuxd; without the capability it only warns. The video reads the MJPEG
+  # server of WDA at WDA_HOST:MJPEG_PORT directly, it needs no forward. A simulator keeps it: no forward there.
   mjpegForward=true
-  if [[ "${WIRELESS:-false}" == "true" && "$simulator" == "false" ]]; then
+  if [[ "$simulator" == "false" ]]; then
     mjpegForward=false
   fi
   jq -n \
