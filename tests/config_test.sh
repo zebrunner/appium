@@ -66,8 +66,7 @@ check "all non-standard caps have the appium: prefix" '[]' \
   "$(json_get "$caps" '[k for k in j if k != "platformName" and not k.startswith("appium:")]')"
 check "udid" '"00008110-000A"' "$(json_get "$caps" 'j["appium:udid"]')"
 check "webDriverAgentUrl" '"http://connector:8100"' "$(json_get "$caps" 'j["appium:webDriverAgentUrl"]')"
-check "a real device: no mjpegServerPort (XCUITest 12 forwards it through RemoteXPC)" 'false' \
-  "$(json_get "$caps" '"appium:mjpegServerPort" in j')"
+check "mjpegServerPort is a number" '8101' "$(json_get "$caps" 'j["appium:mjpegServerPort"]')"
 # XCUITest accepts "false" strings but doesn't convert them: `if (opts.clearSystemFiles)` is then true
 check "clearSystemFiles is the JSON boolean false" 'false' "$(json_get "$caps" 'j["appium:clearSystemFiles"]')"
 # XCUITest 12 has no simpleIsVisibleCheck anymore (an unknown capability is warned about in every session)
@@ -76,7 +75,7 @@ check "wdaLocalPort is a number" '8100' "$(json_get "$caps" 'j["appium:wdaLocalP
 check "no preventWDAAttachments (unused by XCUITest)" 'false' "$(json_get "$caps" '"appium:preventWDAAttachments" in j')"
 check "a real device is not headless" 'false' "$(json_get "$caps" '"appium:isHeadless" in j')"
 caps="$(env "${common_env[@]}" PLATFORM_NAME=ios AUTOMATION_NAME=XCUITest WIRELESS=true files/config/zbr-default-caps-gen.sh)"
-check "WIRELESS=true: no mjpegServerPort" 'false' \
+check "WIRELESS=true: no mjpegServerPort (XCUITest cannot forward it)" 'false' \
   "$(json_get "$caps" '"appium:mjpegServerPort" in j')"
 check "WIRELESS=true: the other ios caps stay" '["http://connector:8100", 8100]' \
   "$(json_get "$caps" '[j["appium:webDriverAgentUrl"], j["appium:wdaLocalPort"]]')"
@@ -86,7 +85,7 @@ check "a simulator is headless" 'true' "$(json_get "$caps" 'j["appium:isHeadless
 check "a simulator uses the relayed WebDriverAgent" '"http://connector:8100"' "$(json_get "$caps" 'j["appium:webDriverAgentUrl"]')"
 caps="$(env "${common_env[@]}" PLATFORM_NAME=iOS AUTOMATION_NAME=XCUITest DEVICE_CONNECTION=ios-sim WIRELESS=true \
   files/config/zbr-default-caps-gen.sh)"
-check "a simulator (WIRELESS=true) keeps mjpegServerPort, a number: XCUITest needs no forward to it" '8101' \
+check "a simulator (WIRELESS=true) keeps mjpegServerPort: XCUITest needs no forward to it" '8101' \
   "$(json_get "$caps" 'j["appium:mjpegServerPort"]')"
 
 section "wrong values"
