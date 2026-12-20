@@ -1,7 +1,7 @@
 // The registration of the patched appium with mcloud-grid over TLS (SELENIUM_PROTOCOL=https,
 // build/lib/bootstrap/grid-v3-register.js): the TLS trust of MCloud of the STF API (the pinned key MCLOUD_TLS_PIN, else
 // the certificate verified with MCLOUD_CA_PEM), and the hub token of the answer of the hub, which Appium then takes
-// instead of the node token
+// instead of the node token and sends in the checks of its registration
 import {test, describe, before, after, beforeEach, mock} from 'node:test';
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
@@ -202,6 +202,58 @@ describe('the hub token of an http hub', () => {
     } finally {
       await hub.close();
     }
+  });
+});
+
+// checkOfRegistration(t, token): registers a node with a hub that answers the hub token (when given), then the next
+// cycle checks the registration; the request of the check
+async function checkOfRegistration(t, token) {
+  const hub = await listen(hubHandler(token));
+  const log = captureLog(t);
+  const {port, hostname} = new URL(hub.url);
+  const checks = () => hub.requests.filter((r) => r.url.startsWith('/grid/api/proxy'));
+  mock.timers.enable({apis: ['setInterval']});
+  try {
+    await withEnv(TLS_ENV, async () => {
+      await registerNode(
+        {
+          capabilities: [{}],
+          configuration: {
+            hubProtocol: 'http', hubHost: hostname, hubPort: Number(port), register: true, registerCycle: CYCLE,
+            custom: {registrationToken: NODE_TOKEN, nodeAuth: 'hub-token-v1', nodeCheck: 'hub-token-v1'},
+          },
+        },
+        'node',
+        4723,
+        '/wd/hub',
+      );
+      await until(() => log.info.concat(log.debug).some((m) => /successfully registered|is registered with the grid/.test(m)));
+      await sleep(100);
+      mock.timers.tick(CYCLE);
+      await until(() => checks().length === 1);
+    });
+    return checks()[0];
+  } finally {
+    mock.timers.reset();
+    await hub.close();
+  }
+}
+
+describe('the hub token in the checks of the registration', () => {
+  beforeEach(() => delete globalThis[Symbol.for('zebrunner.mcloud.hubToken')]);
+
+  test('the node sends the hub token of the hub in the check: the hub tells only it that the node is registered', async (t) => {
+    const check = await checkOfRegistration(t, HUB_TOKEN);
+
+    assert.equal(check.headers['x-mcloud-hub-token'], HUB_TOKEN);
+    assert.equal(check.headers['x-mcloud-node-token'], undefined, 'never the node token');
+  });
+
+  test('an earlier hub gives no hub token: the check has none', async (t) => {
+    const check = await checkOfRegistration(t, undefined);
+
+    assert.equal(check.headers['x-mcloud-hub-token'], undefined);
+    assert.equal(check.headers['x-mcloud-node-token'], undefined, 'never the node token');
   });
 });
 

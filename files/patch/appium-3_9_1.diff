@@ -1,5 +1,5 @@
 diff --git a/packages/appium/lib/bootstrap/grid-v3-register.ts b/packages/appium/lib/bootstrap/grid-v3-register.ts
-index 7e1f1dc..bf647ec 100644
+index 7e1f1dc..2b0f046 100644
 --- a/packages/appium/lib/bootstrap/grid-v3-register.ts
 +++ b/packages/appium/lib/bootstrap/grid-v3-register.ts
 @@ -3,6 +3,11 @@ import type {StringRecord} from '@appium/types';
@@ -282,7 +282,7 @@ index 7e1f1dc..bf647ec 100644
    };
  
    if (cfg.register !== true) {
-@@ -189,43 +419,73 @@ function postRequest(configHolder: Grid3NodeConfig, addr?: string, port?: number
+@@ -189,43 +419,76 @@ function postRequest(configHolder: Grid3NodeConfig, addr?: string, port?: number
    }
    // initiate a new Thread
    let first = true;
@@ -341,10 +341,13 @@ index 7e1f1dc..bf647ec 100644
 +    const url = `${hubUri(hubCfg)}${GRID_V3_PROXY_API_PATH}`;
 +    const request = hubRequest(url);
 +    agent = request.agent;
++    // the hub tells a node that sends its hub token in the checks ("nodeCheck") it is registered only with that token
++    const token = hubToken();
      const {data, status} = await axios<Grid3ProxyApiResponse>({
 -      url: `${hubUri(hubCfg)}${GRID_V3_PROXY_API_PATH}`,
 +      url,
        params: {id},
++      headers: token ? {[HUB_TOKEN_HEADER]: token} : undefined,
        timeout: 10000,
 +      ...request.options,
      });

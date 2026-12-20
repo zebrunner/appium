@@ -376,9 +376,12 @@ async function isAlreadyRegistered(configHolder, failures) {
         const url = `${hubUri(hubCfg)}${GRID_V3_PROXY_API_PATH}`;
         const request = hubRequest(url);
         agent = request.agent;
+        // the hub tells a node that sends its hub token in the checks ("nodeCheck") it is registered only with that token
+        const token = (0, mcloud_auth_1.hubToken)();
         const { data, status } = await (0, axios_1.default)({
             url,
             params: { id },
+            headers: token ? { [HUB_TOKEN_HEADER]: token } : undefined,
             timeout: 10000,
             ...request.options,
         });
