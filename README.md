@@ -334,7 +334,7 @@ The patch is kept twice: `files/patch/appium-<version>.diff` for the Appium sour
 | `make e2e` | iOS (also wireless) and Android containers with the mcloud-agent settings and a fake device (`tests/fixtures/fake-device.js`): startup, health, usbmuxd and adb forwarding, video recording and the shared artifacts of sessions (back-to-back and overlapping ones, a static screen of WDA, the screenshot as the first frame, the watchdog), `docker stop`, the exit code 101 of mcloud-grid (the recording of an active session is shared) | Docker |
 | `make patch-sync` | the js files of the patch are the build of the patch diff (Appium sources of the base image version, built in `node:26`) | Docker |
 
-The docker tests build the image once as `zbr-appium:test` (`IMAGE` overrides the tag, `REBUILD=true` forces a new build, `SKIP_BUILD=true` skips the build of `make image`). CI builds it once in the job `build` and runs `make image`, `make patch` and `make e2e` in parallel on it (the jobs `docker (image)`, `docker (patch)`, `docker (e2e)`). The image is amd64 only, so on Apple silicon it runs emulated and the docker tests take a while. With `JUNIT_DIR` set the results are also written as JUnit XML.
+The docker tests build the image once as `zbr-appium:test` (`IMAGE` overrides the tag, `REBUILD=true` forces a new build, `SKIP_BUILD=true` skips the build of `make image`). CI builds it once in the job `build` and runs `make image`, `make patch` and `make e2e` in parallel on it (the jobs `docker (image)`, `docker (patch)`, `docker (e2e)`). A job of the tests does not test again the code that passed it before (a merge of a pull request up to date with `develop`, a release, a change of the documentation of `.github/tested-tree-ignore` only): it passes in seconds, and `build` builds the image only when a job of `docker` runs ([the tested trees](https://github.com/zebrunner/mcloud-conventions#the-tested-trees)); run the workflow by hand (Actions, CI, Run workflow) to test the same code again. The image is amd64 only, so on Apple silicon it runs emulated and the docker tests take a while. With `JUNIT_DIR` set the results are also written as JUnit XML.
 
 The shell scripts are formatted with shfmt (`.editorconfig`). Formatting-only commits are listed in `.git-blame-ignore-revs`, GitHub skips them in blame; locally: `git config blame.ignoreRevsFile .git-blame-ignore-revs`.
 
@@ -345,7 +345,7 @@ The conventions of the style, the formatting and the tooling of this repository 
 - [Zebrunner PRO](https://zebrunner.com)
 - [Zebrunner CE](https://zebrunner.github.io/community-edition)
 - [Zebrunner Reporting](https://zebrunner.com/documentation)
-- [Carina Guide](http://zebrunner.github.io/carina)
+- [Carina Guide](https://zebrunner.github.io/carina)
 - [Demo Project](https://github.com/zebrunner/carina-demo)
 - [Telegram Channel](https://t.me/zebrunner)
 
