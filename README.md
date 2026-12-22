@@ -43,9 +43,9 @@ A new version of a module is set in its `package.json`, then `make npm-locks` (`
 ## Build
 
 ```bash
-make build VERSION=3.1.6                          # public.ecr.aws/zebrunner/appium:3.1.6, the `appium` stage
-make build VERSION=3.1.6-img TARGET=appium-image  # plus the Appium images plugin and sharp
-make push VERSION=3.1.6                           # built by docker buildx and pushed: docker login public.ecr.aws first
+make build VERSION=3.1.7                          # public.ecr.aws/zebrunner/appium:3.1.7, the `appium` stage
+make build VERSION=3.1.7-img TARGET=appium-image  # plus the Appium images plugin and sharp
+make push VERSION=3.1.7                           # built by docker buildx and pushed: docker login public.ecr.aws first
 ```
 
 The image is `linux/amd64` only: the build of another platform is rejected, on Apple Silicon it is built emulated.
@@ -163,7 +163,7 @@ Appium also keeps the applications it prepared for a session in the container (i
 
 ### Video recording and artifacts
 
-Every session is recorded: the patched Appium creates `${LOG_DIR}/.recording-artifact-<session id>` on a new session and deletes it on the session end. The video, the session log and the other files of the session in `LOG_DIR` (named by its id: `<session id>.*`, `<session id>-*`, `<session id>_*`) are then moved to `${LOG_DIR}/<session id>/` and `${LOG_DIR}/.artifact-<session id>` is created for the uploader. `LOG_DIR` is shared with the connector and the next sessions: their files (e.g. `tunnel.log`, `background.exit` of the connector) stay where they are. `docker stop` finishes the active sessions the same way, also during the startup (e.g. the WDA wait of an iOS container).
+Every session is recorded: the patched Appium creates `${LOG_DIR}/.recording-artifact-<session id>` on a new session and deletes it on the session end. The video, the session log and the other files of the session in `LOG_DIR` (named by its id: `<session id>.*`, `<session id>-*`, `<session id>_*`) are then moved to `${LOG_DIR}/<session id>/` and `${LOG_DIR}/.artifact-<session id>` is created for the uploader: written as `.new-artifact-<session id>` and renamed, as the uploader reads it on its creation. `LOG_DIR` is shared with the connector and the next sessions: their files (e.g. `tunnel.log`, `background.exit` of the connector) stay where they are. `docker stop` finishes the active sessions the same way, also during the startup (e.g. the WDA wait of an iOS container).
 
 The video of a session is finalized in the background, so the recording of the next session starts at once (`files/module/recording.sh`); the session log and the files of the session are shared before it, so the next session does not write into them. A recording is shared once (the lock `${LOG_DIR}/.sharing-artifact-<session id>`), also when the end of the session and `docker stop` share it together. On Android the STF screen broadcast is one for the device: `on` and `off` are sent under a lock and `off` only when no other recording reads the broadcast, and the adb forwards are removed only when no other session is active. A watchdog is the safety net of a lost session end: the marker of a session Appium does not know for `RECORDING_STALE_SEC` is removed (its recording is shared), an ffmpeg without a session is stopped after `RECORDING_ORPHAN_CHECKS` checks. When Appium exits (e.g. with `101` for mcloud-grid), its sessions end with it: their recordings are shared before the container ends, as on `docker stop`.
 
@@ -334,7 +334,7 @@ The patch is kept twice: `files/patch/appium-<version>.diff` for the Appium sour
 | `make e2e` | iOS (also wireless) and Android containers with the mcloud-agent settings and a fake device (`tests/fixtures/fake-device.js`): startup, health, usbmuxd and adb forwarding, video recording and the shared artifacts of sessions (back-to-back and overlapping ones, a static screen of WDA, the screenshot as the first frame, the watchdog), `docker stop`, the exit code 101 of mcloud-grid (the recording of an active session is shared) | Docker |
 | `make patch-sync` | the js files of the patch are the build of the patch diff (Appium sources of the base image version, built in `node:26`) | Docker |
 
-The docker tests build the image once as `zbr-appium:test` (`IMAGE` overrides the tag, `REBUILD=true` forces a new build, `SKIP_BUILD=true` skips the build of `make image`). CI builds it once in the job `build` and runs `make image`, `make patch` and `make e2e` in parallel on it (the jobs `docker (image)`, `docker (patch)`, `docker (e2e)`). The image is amd64 only, so on Apple silicon it runs emulated and the docker tests take a while. With `JUNIT_DIR` set the results are also written as JUnit XML.
+The docker tests build the image once as `zbr-appium:test` (`IMAGE` overrides the tag, `REBUILD=true` forces a new build, `SKIP_BUILD=true` skips the build of `make image`). CI builds it once in the job `build` and runs `make image`, `make patch` and `make e2e` in parallel on it (the jobs `docker (image)`, `docker (patch)`, `docker (e2e)`). A job of the tests does not test again the code that passed it before (a merge of a pull request up to date with `develop`, a release, a change of the documentation of `.github/tested-tree-ignore` only): it passes in seconds, and `build` builds the image only when a job of `docker` runs ([the tested trees](https://github.com/zebrunner/mcloud-conventions#the-tested-trees)); run the workflow by hand (Actions, CI, Run workflow) to test the same code again. The image is amd64 only, so on Apple silicon it runs emulated and the docker tests take a while. With `JUNIT_DIR` set the results are also written as JUnit XML.
 
 The shell scripts are formatted with shfmt (`.editorconfig`). Formatting-only commits are listed in `.git-blame-ignore-revs`, GitHub skips them in blame; locally: `git config blame.ignoreRevsFile .git-blame-ignore-revs`.
 
@@ -345,7 +345,7 @@ The conventions of the style, the formatting and the tooling of this repository 
 - [Zebrunner PRO](https://zebrunner.com)
 - [Zebrunner CE](https://zebrunner.github.io/community-edition)
 - [Zebrunner Reporting](https://zebrunner.com/documentation)
-- [Carina Guide](http://zebrunner.github.io/carina)
+- [Carina Guide](https://zebrunner.github.io/carina)
 - [Demo Project](https://github.com/zebrunner/carina-demo)
 - [Telegram Channel](https://t.me/zebrunner)
 

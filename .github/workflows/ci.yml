@@ -31,14 +31,23 @@ jobs:
   tests:
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
     steps:
       - uses: actions/checkout@v7
+      # the code that passed the tests before is not tested again (README.md#the-tested-trees of mcloud-conventions)
+      - id: tested
+        uses: zebrunner/mcloud-conventions/.github/actions/tested-tree@v1
+        with:
+          jobs: tests
       - name: Tests without docker (make test)
+        if: steps.tested.outputs.tested != 'true'
         run: make test
         env:
           JUNIT_DIR: ${{ runner.temp }}/junit
       - name: Tests report
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.tested.outputs.tested != 'true' }}
         uses: mikepenz/action-junit-report@a16be3a69023e9bd7e748ede768b3282ea7b30ce # v6.7.1
         with:
           report_paths: ${{ runner.temp }}/junit/*.xml
@@ -46,20 +55,42 @@ jobs:
           annotate_only: true
           detailed_summary: true
           require_tests: true
+      - name: The record of the tested code
+        if: steps.tested.outputs.tested != 'true'
+        uses: zebrunner/mcloud-conventions/.github/actions/tested-tree@v1
+        with:
+          mode: record
+          jobs: tests
+          key: ${{ steps.tested.outputs.key }}
 
   # the image of the docker tests, built once (as build_image of tests/docker_lib.sh) and passed to the jobs of `docker`
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    permissions:
+      contents: read
+      actions: read
     env:
       IMAGE: zbr-appium:ci
     steps:
       - uses: actions/checkout@v7
+      # the code that passed the tests before is not tested again (README.md#the-tested-trees of mcloud-conventions)
+      # the image is only for the jobs of `docker`: it is not built when all of them passed on the code
+      - id: tested
+        uses: zebrunner/mcloud-conventions/.github/actions/tested-tree@v1
+        with:
+          jobs: |
+            docker (image)
+            docker (patch)
+            docker (e2e)
       - name: Build the image
+        if: steps.tested.outputs.tested != 'true'
         run: docker build --progress=plain --platform linux/amd64 --provenance=false --target appium --tag "$IMAGE" .
       - name: Save the image
+        if: steps.tested.outputs.tested != 'true'
         run: docker save "$IMAGE" | zstd -T0 -3 -q -o "${RUNNER_TEMP}/image.tar.zst"
       - name: Upload the image
+        if: steps.tested.outputs.tested != 'true'
         uses: actions/upload-artifact@v7
         with:
           name: image
@@ -77,24 +108,35 @@ jobs:
         test: [image, patch, e2e]
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    permissions:
+      contents: read
+      actions: read
     env:
       IMAGE: zbr-appium:ci
       SKIP_BUILD: "true"
     steps:
       - uses: actions/checkout@v7
+      # the code that passed the tests before is not tested again (README.md#the-tested-trees of mcloud-conventions)
+      - id: tested
+        uses: zebrunner/mcloud-conventions/.github/actions/tested-tree@v1
+        with:
+          jobs: docker (${{ matrix.test }})
       - name: Download the image
+        if: steps.tested.outputs.tested != 'true'
         uses: actions/download-artifact@v8
         with:
           name: image
           path: ${{ runner.temp }}
       - name: Load the image
+        if: steps.tested.outputs.tested != 'true'
         run: zstd -dc "${RUNNER_TEMP}/image.tar.zst" | docker load --quiet
       - name: Docker tests (make ${{ matrix.test }})
+        if: steps.tested.outputs.tested != 'true'
         run: tests/${{ matrix.test }}_test.sh
         env:
           JUNIT_DIR: ${{ runner.temp }}/junit
       - name: Docker report
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.tested.outputs.tested != 'true' }}
         uses: mikepenz/action-junit-report@a16be3a69023e9bd7e748ede768b3282ea7b30ce # v6.7.1
         with:
           report_paths: ${{ runner.temp }}/junit/*.xml
@@ -103,23 +145,42 @@ jobs:
           detailed_summary: true
           require_tests: true
       - name: Upload JUnit XML
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.tested.outputs.tested != 'true' }}
         uses: actions/upload-artifact@v7
         with:
           name: junit-docker-${{ matrix.test }}
           path: ${{ runner.temp }}/junit/
+      - name: The record of the tested code
+        if: steps.tested.outputs.tested != 'true'
+        uses: zebrunner/mcloud-conventions/.github/actions/tested-tree@v1
+        with:
+          mode: record
+          jobs: docker (${{ matrix.test }})
+          key: ${{ steps.tested.outputs.key }}
 
+  # the build of the diff takes the Appium sources of the tag of the version of the Dockerfile and the packages of their
+  # lockfile: the result depends on the code of the repository only (the network only on whether it runs), so the code
+  # that passed it is not checked again
   patch-sync:
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    permissions:
+      contents: read
+      actions: read
     steps:
       - uses: actions/checkout@v7
+      # the code that passed the tests before is not tested again (README.md#the-tested-trees of mcloud-conventions)
+      - id: tested
+        uses: zebrunner/mcloud-conventions/.github/actions/tested-tree@v1
+        with:
+          jobs: patch-sync
       - name: The js files of the patch are the build of the patch diff
+        if: steps.tested.outputs.tested != 'true'
         run: tests/patch_sync_test.sh
         env:
           JUNIT_DIR: ${{ runner.temp }}/junit
       - name: Patch sync report
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.tested.outputs.tested != 'true' }}
         uses: mikepenz/action-junit-report@a16be3a69023e9bd7e748ede768b3282ea7b30ce # v6.7.1
         with:
           report_paths: ${{ runner.temp }}/junit/*.xml
@@ -127,6 +188,13 @@ jobs:
           annotate_only: true
           detailed_summary: true
           require_tests: true
+      - name: The record of the tested code
+        if: steps.tested.outputs.tested != 'true'
+        uses: zebrunner/mcloud-conventions/.github/actions/tested-tree@v1
+        with:
+          mode: record
+          jobs: patch-sync
+          key: ${{ steps.tested.outputs.key }}
 
   # the image of a merge into develop and of a release to public.ecr.aws after all the checks (CONVENTIONS.md#versions)
   publish:
