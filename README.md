@@ -34,7 +34,7 @@ The npm modules are installed from lockfiles, each package checked against the i
 
 | Lockfile | Modules |
 | --- | --- |
-| `files/npm/appium` | `APPIUM_HOME`: the `package.json` of Appium of the base image with the drivers, appium-ios-remotexpc, the Playwright driver (a link) and the fixed glob and minimatch of the bundles of the drivers as `devDependencies`, and the `overrides` |
+| `files/npm/appium` | `APPIUM_HOME`: the `package.json` of Appium of the base image with the drivers, appium-ios-remotexpc, the Playwright driver (a link) and the fixed glob, minimatch and plist of the bundles of the drivers as `devDependencies`, and the `overrides` |
 | `files/playwright` | the Playwright driver |
 | `files/npm/images` | the images plugin and sharp of the `appium-image` stage (`/opt/appium-extra`, the plugin is linked into `APPIUM_HOME`) |
 
@@ -43,9 +43,9 @@ A new version of a module is set in its `package.json`, then `make npm-locks` (`
 ## Build
 
 ```bash
-make build VERSION=3.1.5                          # public.ecr.aws/zebrunner/appium:3.1.5, the `appium` stage
-make build VERSION=3.1.5-img TARGET=appium-image  # plus the Appium images plugin and sharp
-make push VERSION=3.1.5                           # built by docker buildx and pushed: docker login public.ecr.aws first
+make build VERSION=3.1.6                          # public.ecr.aws/zebrunner/appium:3.1.6, the `appium` stage
+make build VERSION=3.1.6-img TARGET=appium-image  # plus the Appium images plugin and sharp
+make push VERSION=3.1.6                           # built by docker buildx and pushed: docker login public.ecr.aws first
 ```
 
 The image is `linux/amd64` only: the build of another platform is rejected, on Apple Silicon it is built emulated.

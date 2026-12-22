@@ -82,7 +82,7 @@
     "lilconfig": "3.1.4",
     "lru-cache": "11.5.3",
     "ora": "5.4.1",
-    "semver": "7.8.5",
+    "semver": "7.8.6",
     "teen_process": "4.2.1",
     "type-fest": "5.10.0",
     "winston": "3.19.0",
@@ -99,12 +99,15 @@
     "appium-uiautomator2-driver": "8.7.3",
     "appium-xcuitest-driver": "10.43.1",
     "glob": "14.0.7",
-    "minimatch": "11.0.10"
+    "minimatch": "11.0.10",
+    "plist": "5.2.2"
   },
   "overrides": {
     "appium-ios-remotexpc": "$appium-ios-remotexpc",
     "glob": "$glob",
     "minimatch": "$minimatch",
+    "plist": "$plist",
+    "semver": "$semver",
     "ws": "$ws"
   }
 }

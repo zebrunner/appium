@@ -135,6 +135,13 @@ check_contains "two shares at the same time: the other one waits for it" "other 
   "$(cat "$WORK/share1.log" "$WORK/share2.log")"
 
 section "the STF broadcast"
+# mkdir of uutils coreutils (Ubuntu 26.04) gives one directory to two processes at once
+for i in $(seq 20); do
+  (takeLock "$WORK/race.lock" && echo "$i" >> "$WORK/race.won") &
+done
+wait
+check "a lock taken by many processes at the same time is taken once" "1" "$(wc -l < "$WORK/race.won" | xargs)"
+rm -f "$WORK/race.lock" "$WORK/race.won"
 reset_state
 broadcastOff > /dev/null
 check "'off' is sent when no recording reads the broadcast" "device 2223 -q 0 -v|off" "$(calls nc)"
@@ -158,7 +165,7 @@ broadcastUnlock
 wait
 check "the lock is taken after its release" "second" "$(grep -x second "${WORK}/calls.log")"
 reset_state
-mkdir "$BROADCAST_LOCK"
+touch "$BROADCAST_LOCK"
 out="$(
   sleep() { :; }
   broadcastLock

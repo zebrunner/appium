@@ -12,6 +12,12 @@
 # previous one is finished: 'on' and 'off' are sent under a lock, 'off' only when no other recording reads it.
 BROADCAST_LOCK="${BROADCAST_LOCK:-/tmp/.broadcast.lock}"
 
+# takeLock <file>: creates the lock file, fails when it exists. Bash creates it with O_EXCL (noclobber), so it is
+# atomic: mkdir of uutils coreutils (Ubuntu 26.04 of the base image) is not, two processes may both create a directory.
+takeLock() {
+  (set -C && : > "$1") 2> /dev/null
+}
+
 # "<pid>:<checks> ..." of the ffmpeg processes without a session at the previous check of the watchdog
 RECORDING_ORPHANS=""
 
@@ -20,10 +26,10 @@ recordingPlatform() {
   echo "${PLATFORM_NAME}" | tr '[:upper:]' '[:lower:]'
 }
 
-# broadcastLock: takes the lock of the STF broadcast; mkdir is atomic, the lock of a killed process is taken over after 10 s
+# broadcastLock: takes the lock of the STF broadcast, the lock of a killed process is taken over after 10 s
 broadcastLock() {
   local tries=0
-  until mkdir "$BROADCAST_LOCK" 2> /dev/null; do
+  until takeLock "$BROADCAST_LOCK"; do
     if [[ "$tries" -ge 100 ]]; then
       logger "WARN" "[Recording] the STF broadcast lock is held for 10 s, it is taken over"
       return 0
@@ -35,7 +41,7 @@ broadcastLock() {
 
 # broadcastUnlock: releases the lock of broadcastLock
 broadcastUnlock() {
-  rmdir "$BROADCAST_LOCK" 2> /dev/null
+  rm -f "$BROADCAST_LOCK"
 }
 
 # broadcastRecorders: the pids of the ffmpeg processes reading the STF broadcast
@@ -146,15 +152,15 @@ share() {
     return 0
   fi
 
-  # mkdir is atomic: one share of a recording at a time, the end of the session and finishRecordings may share it together
+  # one share of a recording at a time: the end of the session and finishRecordings may share it together
   local lock="${LOG_DIR}/.sharing-artifact-$artifactId" idleTimeout=60 waitStartTime
-  if ! mkdir "$lock" 2> /dev/null; then
+  if ! takeLock "$lock"; then
     logger "INFO" "[Share] waiting for other thread to share $artifactId files"
     waitStartTime=$(date +%s)
-    while [[ -d "$lock" ]] && [[ $((waitStartTime + idleTimeout)) -gt "$(date +%s)" ]]; do
+    while [[ -e "$lock" ]] && [[ $((waitStartTime + idleTimeout)) -gt "$(date +%s)" ]]; do
       sleep 0.1
     done
-    if [[ -d "$lock" ]]; then
+    if [[ -e "$lock" ]]; then
       logger "WARN" "[Share] timeout waiting for other thread to share artifacts for $artifactId"
     else
       logger "INFO" "[Share] other thread shared artifacts for $artifactId"
@@ -165,7 +171,7 @@ share() {
   # uploader renames .artifact-<id> to .uploading-artifact-<id> and removes the folder after the upload
   if [[ -e "${LOG_DIR}/.artifact-$artifactId" || -e "${LOG_DIR}/.uploading-artifact-$artifactId" || -e "${LOG_DIR}/${artifactId}" ]]; then
     logger "INFO" "[Share] $artifactId is already shared"
-    rmdir "$lock"
+    rm -f "$lock"
     return 0
   fi
 
@@ -227,7 +233,7 @@ share() {
 
   # the marker before the lock: a share started by its deletion waits for the lock and does not share again
   rm -f "${LOG_DIR}/.recording-artifact-$artifactId"
-  rmdir "$lock"
+  rm -f "$lock"
 }
 
 # recordingEnded <id>: the marker of the session is deleted
