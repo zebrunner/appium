@@ -345,7 +345,7 @@ The conventions of the style, the formatting and the tooling of this repository 
 - [Zebrunner PRO](https://zebrunner.com)
 - [Zebrunner CE](https://zebrunner.github.io/community-edition)
 - [Zebrunner Reporting](https://zebrunner.com/documentation)
-- [Carina Guide](http://zebrunner.github.io/carina)
+- [Carina Guide](https://zebrunner.github.io/carina)
 - [Demo Project](https://github.com/zebrunner/carina-demo)
 - [Telegram Channel](https://t.me/zebrunner)
 
