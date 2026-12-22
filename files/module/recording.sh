@@ -228,8 +228,14 @@ share() {
   fi
   rm -f "$(recordingInfoFile "$artifactId")" "$(recordingStampFile "$artifactId")"
 
-  # register artifactId info to be able to parse by uploader
-  echo "artifactId=$artifactId" > "${LOG_DIR}/.artifact-$artifactId"
+  # register artifactId info to be able to parse by uploader: it reads the marker on its creation (inotify create and
+  # moved_to), so the marker is written under another name (not *.artifact*) and renamed: a file created in place may
+  # still be empty when it is read, the recording is then never uploaded
+  echo "artifactId=$artifactId" > "${LOG_DIR}/.new-artifact-$artifactId"
+  if ! mv "${LOG_DIR}/.new-artifact-$artifactId" "${LOG_DIR}/.artifact-$artifactId"; then
+    logger "ERROR" "[Share] ${LOG_DIR}/.artifact-$artifactId is not written: the uploader does not upload $artifactId"
+    rm -f "${LOG_DIR}/.new-artifact-$artifactId"
+  fi
 
   # the marker before the lock: a share started by its deletion waits for the lock and does not share again
   rm -f "${LOG_DIR}/.recording-artifact-$artifactId"
