@@ -34,7 +34,7 @@ The npm modules are installed from lockfiles, each package checked against the i
 
 | Lockfile | Modules |
 | --- | --- |
-| `files/npm/appium` | `APPIUM_HOME`: the `package.json` of Appium of the base image with the drivers, appium-ios-remotexpc, the Playwright driver (a link) and the fixed glob and minimatch of the bundles of the drivers as `devDependencies`, and the `overrides` |
+| `files/npm/appium` | `APPIUM_HOME`: the `package.json` of Appium of the base image with the drivers, appium-ios-remotexpc, the Playwright driver (a link) and the fixed glob, minimatch and plist of the bundles of the drivers as `devDependencies`, and the `overrides` |
 | `files/playwright` | the Playwright driver |
 | `files/npm/images` | the images plugin and sharp of the `appium-image` stage (`/opt/appium-extra`, the plugin is linked into `APPIUM_HOME`) |
 
