@@ -67,6 +67,23 @@ check "the shared recording is registered for the uploader" "artifactId=s1" "$(c
 check "the marker and the lock of the share are removed" "no|no" \
   "$(test -e "$LOG_DIR/.recording-artifact-s1" && echo yes || echo no)|$(test -e "$LOG_DIR/.sharing-artifact-s1" && echo yes || echo no)"
 
+reset_state
+echo "session s6" > "$TASK_LOG"
+touch "$LOG_DIR/.recording-artifact-s6"
+# the uploader reads .artifact-<id> on its creation (inotify): mv records whether the marker existed and what it gets
+stub mv "if [[ \"\$2\" == '$LOG_DIR/.artifact-s6' ]]; then
+  echo \"marker|\$(test -e \"\$2\" && echo exists)|\$(cat \"\$1\")\" >> '${WORK}/calls.log'
+fi
+exec '$(command -v mv)' \"\$@\""
+# the earlier shares hashed the path of mv
+hash -r
+share s6 > /dev/null 2>&1
+rm -f "${WORK}/bin/mv"
+hash -r
+check "the marker of the uploader appears complete: a written file is renamed to it" "|artifactId=s6" "$(calls marker)"
+check "the marker of the uploader is the only file of the share left in LOG_DIR" ".artifact-s6" \
+  "$(cd "$LOG_DIR" && echo .*artifact-s6)"
+
 # share_wda <id> <SHARE_WDA_LOG> <content of the WDA log>: shares a session with the WDA log written by the connector
 share_wda() {
   reset_state
