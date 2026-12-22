@@ -73,8 +73,8 @@ in_base '
   # - the modules of the npm-shrinkwrap.json (old modules with known vulnerabilities) are left out with the
   #   shrinkwrap, npm resolves them again from the ranges of the driver, as for a driver without one: the newest
   #   versions, with the overrides;
-  # - the bundled copies of the overridden modules (the vulnerable ws, glob and minimatch) are left out, the driver
-  #   uses the module of APPIUM_HOME of the overridden version (a devDependency or a dependency of Appium);
+  # - the bundled copies of the overridden modules (the vulnerable ws, glob, minimatch, plist and semver) are left out,
+  #   the driver uses the module of APPIUM_HOME of the overridden version (a devDependency or a dependency of Appium);
   # npm drops the modules only they needed
   as_user node -e '\''
     const fs = require("node:fs");
