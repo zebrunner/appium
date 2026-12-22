@@ -73,7 +73,7 @@ if [[ -n "$OUT" ]]; then
 else
   # the built files replace the files of the image, copies of sources not in the diff anymore are removed
   find "$TARGET" -name '*.js' -type f | while read -r file; do
-    cut -d ' ' -f 2 "$work/patched" | grep -qxF "${file#"$TARGET"/}" || rm -v "$file"
+    grep -qxF "${file#"$TARGET"/}" < <(cut -d ' ' -f 2 "$work/patched") || rm -v "$file"
   done
   cp -R "$work/out/." "$TARGET/"
   echo "updated: ${TARGET#"$REPO"/}"
