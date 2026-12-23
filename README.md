@@ -48,10 +48,7 @@ make build VERSION=3.2-img TARGET=appium-image  # plus the Appium images plugin 
 make push VERSION=3.2                           # built by docker buildx and pushed: docker login public.ecr.aws first
 ```
 
-The image is `linux/amd64` only: the build of another platform is rejected, on Apple Silicon it is built emulated.
-`IMAGE_REPO` sets another repository, `VERSION` is the tag and the `org.opencontainers.image.version` label (`dev` by
-default, required by `push`). `make push` uses the buildx builder `mcloud` (docker-container driver), which it creates
-once.
+The image is `linux/amd64` only: the build of another platform is rejected, on Apple Silicon it is built emulated. `IMAGE_REPO` sets another repository, `VERSION` is the tag and the `org.opencontainers.image.version` label (`dev` by default, required by `push`). `make push` uses the buildx builder `mcloud` (docker-container driver), which it creates once.
 
 The file `VERSION` is the release in work (bumped by hand after a release, CONVENTIONS.md#versions). The `publish` job of CI pushes the image of every merge into `develop` after all the checks passed: `public.ecr.aws/zebrunner/appium:<VERSION>-develop-latest`, the newest commit of `develop` and the only image of `develop` kept (its label `org.opencontainers.image.version` is `<VERSION>-develop-<sha>`, 7 characters of the commit; the earlier ones are deleted). The platform is pushed by digest (`PUSH_OUTPUT` of `make push`), then the job tags it. A release is the tag `<VERSION>` of a merge of `develop` into `main` (CONVENTIONS.md#versions): its CI pushes `public.ecr.aws/zebrunner/appium:<VERSION>` and creates the GitHub release.
 
@@ -60,16 +57,16 @@ The file `VERSION` is the release in work (bumped by hand after a release, CONVE
 In MCloud every device has four containers, created by [mcloud-agent](https://github.com/zebrunner/mcloud-agent) (`roles/common/files/zebrunner-farm` is the reference of all the options):
 
 - `connector`: the adb server (Android) or usbmuxd and WebDriverAgent (iOS) of the device
-- `device`: the STF provider and the screen broadcast of the device
+- `stf`: the STF provider and the screen broadcast of the device
 - `appium`: this image
-- `uploader`: uploads the artifacts of `/tmp/log` to S3
+- `uploader`: uploads the artifacts of `/tmp/log` to S3 (only with the S3 settings of mcloud-agent)
 
-The appium container reaches the others by the host names `connector` and `device` (`--link` or network aliases) and shares two volumes: the application storage of the host and the artifacts volume of the device with the uploader.
+The containers are named `device-<name>-<udid>-<container>` and are on the docker network of the device (`device-<name>-<udid>`, see [Docker network of mcloud-agent](https://github.com/zebrunner/mcloud-agent#docker-network)). The appium container reaches the connector and the stf container by the host names `connector` and `device` (`--link`) and shares two volumes: the application storage of the host and the artifacts volume of the device with the uploader.
 
 ```bash
 # Android
-docker run -d --name device-pixel-appium --net mcloud --restart on-failure:5 \
-  --link device-pixel-connector:connector --link device-pixel:device \
+docker run -d --name device-pixel-appium --net device-pixel --restart on-failure:5 \
+  --link device-pixel-connector:connector --link device-pixel-stf:device \
   -v appium-storage-volume:/opt/appium-storage -v device-pixel:/tmp/log \
   -e PLATFORM_NAME=android -e DEVICE_UDID=<udid> -e DEVICE_NAME=Pixel \
   -e CONNECT_TO_GRID=true -e SELENIUM_HOST=<hub host> -e SELENIUM_PORT=4446 -e STF_PROVIDER_HOST=<host ip> \
@@ -87,7 +84,7 @@ docker run -d --name device-pixel-appium --net mcloud --restart on-failure:5 \
 
 ## Configuration
 
-The container is configured with environment variables; the defaults are the values of the image. In MCloud they are set by [mcloud-agent](https://github.com/zebrunner/mcloud-agent).
+The container is configured with environment variables; the defaults are the values of the image. In MCloud they are set by [mcloud-agent](https://github.com/zebrunner/mcloud-agent): the ones of the farm (the device, the grid, STF, the ports) by itself, the others an operator may change (e.g. the recording, the logs, the cache of the applications) by `APPIUM_ENV` of its `config/settings.yml` or `env` of a device ([Container variables of mcloud-agent](https://github.com/zebrunner/mcloud-agent#container-variables)). mcloud-agent 3.3+ also has defaults of its own for the farms: `RECORDING_CARD` and `RECORDING_TIMESTAMP` are `true` there.
 
 ### Device
 
@@ -104,7 +101,7 @@ The container is configured with environment variables; the defaults are the val
 | Variable | Default | Description |
 | --- | --- | --- |
 | `APPIUM_PORT` | `4723` | the port of Appium, the base path is `/wd/hub` |
-| `PATH`, `JAVA_HOME`, `ANDROID_HOME`, `TZ` | the ones of the base image | the platform-tools and build-tools of the Android SDK in `/opt/android`, Java 17 of `apksigner`, UTC; the other variables of the base image (versions, the paths of its build) are not kept |
+| `PATH`, `JAVA_HOME`, `ANDROID_HOME`, `TZ` | the ones of the base image | the platform-tools and build-tools of the Android SDK in `/opt/android`, Java 25 of `apksigner`, UTC; the other variables of the base image (versions, the paths of its build) are not kept |
 | `APPIUM_CLI` | | extra Appium arguments, e.g. `--session-override` |
 | `APPIUM_PLUGINS` | | the plugins to use (`--use-plugins`), `images` in the `appium-image` stage |
 | `NODE_PATH` | `appium-image` stage: `/opt/appium-extra/node_modules:${APPIUM_HOME}/node_modules` | where Node finds sharp (installed apart from Appium, with the images plugin) |
@@ -171,7 +168,7 @@ On iOS the video is the stream of the WDA MJPEG server, which sends a frame only
 
 | Variable | Default | Description |
 | --- | --- | --- |
-| `RECORD_ARTIFACTS` | `true` | `false` disables the video, the logs are still shared |
+| `RECORD_ARTIFACTS` | `true` | `false` disables the video, the logs are still shared; mcloud-agent sets it without S3 (the device has no uploader then) |
 | `LOG_DIR` | `/tmp/log` | the artifacts, a volume shared with the uploader |
 | `TASK_LOG` | `/tmp/log/appium.log` | the Appium log, shared as the session log |
 | `LOG_FILE` | `session.log` | the name of the shared session log |
@@ -182,9 +179,9 @@ On iOS the video is the stream of the WDA MJPEG server, which sends a frame only
 | `RECORDING_ORPHAN_CHECKS` | `5` | the checks of the watchdog an ffmpeg without a session survives |
 | `MJPEG_RELAY_HEARTBEAT_MS` | `500` | iOS: ms without a new frame of WDA after which the MJPEG relay repeats the last one |
 | `MJPEG_RELAY_FIRST_FRAME_MS` | `1000` | iOS: ms without a frame of the stream after which the first frame is the screenshot of WDA |
-| `RECORDING_CARD` | `false` | `true` puts the card of the session before its video, see below |
+| `RECORDING_CARD` | `false` | `true` puts the card of the session before its video, see below; `true` on the farms of mcloud-agent 3.3+ (`APPIUM_ENV`) |
 | `RECORDING_CARD_SEC` | `3` | s, the duration of the card |
-| `RECORDING_TIMESTAMP` | `false` | `true` stamps every frame with its capture time in UTC and the session id |
+| `RECORDING_TIMESTAMP` | `false` | `true` stamps every frame with its capture time in UTC and the session id; `true` on the farms of mcloud-agent 3.3+ (`APPIUM_ENV`) |
 | `RECORDING_FONT`, `RECORDING_LOGO` | `/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf`, `/opt/zebrunner-logo.png` | the font of the card and the time stamp, the logo of the card |
 | `RECORDING_CAPS_WAIT_SEC` | `20` | s, how long the start of a recording waits for the capabilities of its session in Appium (the details of the card) |
 | `DEVICE_LOCATION` | | the location of the device on the card, e.g. the farm and the shelf |
@@ -327,18 +324,18 @@ The patch is kept twice: `files/patch/appium-<version>.diff` for the Appium sour
 | Target | What it checks | Needs |
 | --- | --- | --- |
 | `make lint` | yamllint, actionlint, hadolint, pymarkdown, shellcheck, shfmt, `node --check`, the patch files, the Dockerfile versions in this README and no other Appium version or patch diff mentioned, every env var of the Dockerfile documented, the text file checks of CONVENTIONS.md | Python 3; on macOS `brew install hadolint` |
-| `make test` | `make build` and `make push` with a docker stub, the npm lockfiles (the integrity and the registry of every module, exact versions, the known install scripts), the npm installs of the Dockerfile and `files/npm/exact-tree.js`, the configuration check and the config generators `files/config/zbr-*.sh`, `files/util/debug.sh`, `files/util/logger.sh`, the recording module `files/module/recording.sh` (the end of a session with another one active, the share of a recording once and its logs before its video, the STF broadcast lock, the watchdog) and the iOS MJPEG relay `files/util/mjpeg-relay.js` (the repeated last frame, the reconnect, the screenshot as the first frame) | bash, Python 3, jq, Node.js |
+| `make test` | `make build` and `make push` with a docker stub, the npm lockfiles (the integrity and the registry of every module, exact versions, the known install scripts), the npm installs of the Dockerfile and `files/npm/exact-tree.js`, the configuration check and the config generators `files/config/zbr-*.sh`, `files/util/debug.sh`, `files/util/logger.sh`, the recording module `files/module/recording.sh` (the end of a session with another one active, the share of a recording once and its logs before its video, the marker of the uploader written aside and renamed, the STF broadcast lock, the watchdog), the card and the time stamp of the videos `files/module/recording-card.sh` (with ffmpeg and a monospace font, skipped without them) and the iOS MJPEG relay `files/util/mjpeg-relay.js` (the repeated last frame, the reconnect, the screenshot as the first frame) | bash, Python 3, jq, Node.js |
 | `make docker` | the docker tests below: `make image`, `make patch`, `make e2e` and `make patch-sync` | Docker |
 | `make image` | the image build and contents, the assumptions on the base image that a new release may break (where Appium is, the entrypoint as PID 1, the user, the Node of the patch build, the base driver version and files the patch replaces, the modules of the lockfile installed, the drivers and plugins using the patched base driver and supporting the Appium version, the default capabilities known to the drivers, the insecure features and the minimum Android of the drivers), the Android and iOS modules and the healthcheck with a fake adb and WDA, Appium startup with the env vars of the image and of mcloud-agent, `RECORD_ARTIFACTS=false`, an invalid configuration (exit `0`), shutdown (also during the startup), the `appium-image` stage with its plugin | Docker |
-| `make patch` | the Appium patch inside the image with `node --test` (`tests/patch/*.test.mjs`): recording markers, `/status-wda`, `/status-adb`, STF device updates and the TLS of the STF API (the pinned key, the verified certificate), the shared app storage, the cache of the prepared apps (one copy for the signed urls of an app, the copies of the evicted and the expired apps removed), the grid registration of a slow hub and the logged reasons of a refused one, the registration over TLS (the pinned key, the verified certificate) and the hub token of the hub (Appium takes it instead of the node token and sends it in the checks of its registration) | Docker |
-| `make e2e` | iOS (also wireless) and Android containers with the mcloud-agent settings and a fake device (`tests/fixtures/fake-device.js`): startup, health, usbmuxd and adb forwarding, video recording and the shared artifacts of sessions (back-to-back and overlapping ones, a static screen of WDA, the screenshot as the first frame, the watchdog), `docker stop`, the exit code 101 of mcloud-grid (the recording of an active session is shared) | Docker |
+| `make patch` | the Appium patch inside the image with `node --test` (`tests/patch/*.test.mjs`): recording markers, `/status-wda`, `/status-adb`, STF device updates and the TLS of the STF API (the pinned key, the verified certificate), the shared app storage, the cache of the prepared apps (one copy for the signed urls of an app, the copies of the evicted and the expired apps removed), the grid registration of a slow hub and the logged reasons of a refused one, the registration over TLS (the pinned key, the verified certificate) and the hub token of the hub (Appium takes it instead of the node token and sends it in the checks of its registration), the Playwright driver (the versions, the WebSocket bridge to the Playwright server of the device, the session) | Docker |
+| `make e2e` | iOS (also wireless) and Android containers with the mcloud-agent settings and a fake device (`tests/fixtures/fake-device.js`): startup, health, usbmuxd and adb forwarding, video recording and the shared artifacts of sessions (back-to-back and overlapping ones, a static screen of WDA, the screenshot as the first frame, the card and the time stamp, the watchdog), `docker stop`, the exit code 101 of mcloud-grid (the recording of an active session is shared) | Docker |
 | `make patch-sync` | the js files of the patch are the build of the patch diff (Appium sources of the base image version, built in `node:26`) | Docker |
 
 The docker tests build the image once as `zbr-appium:test` (`IMAGE` overrides the tag, `REBUILD=true` forces a new build, `SKIP_BUILD=true` skips the build of `make image`). CI builds it once in the job `build` and runs `make image`, `make patch` and `make e2e` in parallel on it (the jobs `docker (image)`, `docker (patch)`, `docker (e2e)`). A job of the tests does not test again the code that passed it before (a merge of a pull request up to date with `develop`, a release, a change of the documentation of `.github/tested-tree-ignore` only): it passes in seconds, and `build` builds the image only when a job of `docker` runs ([the tested trees](https://github.com/zebrunner/mcloud-conventions#the-tested-trees)); run the workflow by hand (Actions, CI, Run workflow) to test the same code again. The image is amd64 only, so on Apple silicon it runs emulated and the docker tests take a while. With `JUNIT_DIR` set the results are also written as JUnit XML.
 
 The shell scripts are formatted with shfmt (`.editorconfig`). Formatting-only commits are listed in `.git-blame-ignore-revs`, GitHub skips them in blame; locally: `git config blame.ignoreRevsFile .git-blame-ignore-revs`.
 
-The conventions of the style, the formatting and the tooling of this repository are in [CONVENTIONS.md](CONVENTIONS.md), the same in all the MCloud docker image repositories.
+The conventions of the style, the formatting and the tooling of this repository are in [CONVENTIONS.md](CONVENTIONS.md), the same in all the MCloud repositories.
 
 ## Support
 
