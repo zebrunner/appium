@@ -43,14 +43,14 @@ A new version of a module is set in its `package.json`, then `make npm-locks` (`
 ## Build
 
 ```bash
-make build VERSION=3.2                          # public.ecr.aws/zebrunner/appium:3.2, the `appium` stage
-make build VERSION=3.2-img TARGET=appium-image  # plus the Appium images plugin and sharp
-make push VERSION=3.2                           # built by docker buildx and pushed: docker login public.ecr.aws first
+make build VERSION=<version>                          # public.ecr.aws/zebrunner/appium:<version>, the `appium` stage
+make build VERSION=<version>-img TARGET=appium-image  # plus the Appium images plugin and sharp
+make push VERSION=<version>                           # built by docker buildx and pushed: docker login public.ecr.aws first
 ```
 
 The image is `linux/amd64` only: the build of another platform is rejected, on Apple Silicon it is built emulated. `IMAGE_REPO` sets another repository, `VERSION` is the tag and the `org.opencontainers.image.version` label (`dev` by default, required by `push`). `make push` uses the buildx builder `mcloud` (docker-container driver), which it creates once.
 
-The file `VERSION` is the release in work (bumped by hand after a release, CONVENTIONS.md#versions). The `publish` job of CI pushes the image of every merge into `develop` after all the checks passed: `public.ecr.aws/zebrunner/appium:<VERSION>-develop-latest`, the newest commit of `develop` and the only image of `develop` kept (its label `org.opencontainers.image.version` is `<VERSION>-develop-<sha>`, 7 characters of the commit; the earlier ones are deleted). The platform is pushed by digest (`PUSH_OUTPUT` of `make push`), then the job tags it. A release is the tag `<VERSION>` of a merge of `develop` into `main` (CONVENTIONS.md#versions): its CI pushes `public.ecr.aws/zebrunner/appium:<VERSION>` and creates the GitHub release.
+The version is the tag of git of a release, no file keeps it (CONVENTIONS.md#versions). The `publish` job of CI pushes the image of every merge into `develop` after all the checks passed: `public.ecr.aws/zebrunner/appium:develop-latest`, the newest commit of `develop` and the only image of `develop` kept (its label `org.opencontainers.image.version` is `develop-<sha>`, 7 characters of the commit; the earlier ones are deleted). The platform is pushed by digest (`PUSH_OUTPUT` of `make push`), then the job tags it. A release is `make release VERSION=<version>` ([the releases](https://github.com/zebrunner/mcloud-conventions/blob/main/README.md#the-releases) of mcloud-conventions): it opens the pull request of `develop` into `main`, a maintainer merges it after its CI and tags the merge commit `<version>`; CI of the tag pushes `public.ecr.aws/zebrunner/appium:<version>` and creates the GitHub release.
 
 ## Run
 
@@ -330,6 +330,8 @@ The patch is kept twice: `files/patch/appium-<version>.diff` for the Appium sour
 | `make patch` | the Appium patch inside the image with `node --test` (`tests/patch/*.test.mjs`): recording markers, `/status-wda`, `/status-adb`, STF device updates and the TLS of the STF API (the pinned key, the verified certificate), the shared app storage, the cache of the prepared apps (one copy for the signed urls of an app, the copies of the evicted and the expired apps removed), the grid registration of a slow hub and the logged reasons of a refused one, the registration over TLS (the pinned key, the verified certificate) and the hub token of the hub (Appium takes it instead of the node token and sends it in the checks of its registration), the Playwright driver (the versions, the WebSocket bridge to the Playwright server of the device, the session) | Docker |
 | `make e2e` | iOS (also wireless) and Android containers with the mcloud-agent settings and a fake device (`tests/fixtures/fake-device.js`): startup, health, usbmuxd and adb forwarding, video recording and the shared artifacts of sessions (back-to-back and overlapping ones, a static screen of WDA, the screenshot as the first frame, the card and the time stamp, the watchdog), `docker stop`, the exit code 101 of mcloud-grid (the recording of an active session is shared) | Docker |
 | `make patch-sync` | the js files of the patch are the build of the patch diff (Appium sources of the base image version, built in `node:26`) | Docker |
+
+`make release VERSION=<version>` opens the pull request of a release into `main`, see [Build](#build).
 
 The docker tests build the image once as `zbr-appium:test` (`IMAGE` overrides the tag, `REBUILD=true` forces a new build, `SKIP_BUILD=true` skips the build of `make image`). CI builds it once in the job `build` and runs `make image`, `make patch` and `make e2e` in parallel on it (the jobs `docker (image)`, `docker (patch)`, `docker (e2e)`). A job of the tests does not test again the code that passed it before (a merge of a pull request up to date with `develop`, a release, a change of the documentation of `.github/tested-tree-ignore` only): it passes in seconds, and `build` builds the image only when a job of `docker` runs ([the tested trees](https://github.com/zebrunner/mcloud-conventions#the-tested-trees)); run the workflow by hand (Actions, CI, Run workflow) to test the same code again. The image is amd64 only, so on Apple silicon it runs emulated and the docker tests take a while. With `JUNIT_DIR` set the results are also written as JUnit XML.
 
