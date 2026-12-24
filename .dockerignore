@@ -6,7 +6,6 @@
 tests
 scripts
 Makefile
-VERSION
 *.md
 # the settings of git, the editor and the linters
 .editorconfig

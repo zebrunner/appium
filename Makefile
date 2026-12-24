@@ -35,7 +35,7 @@ PLATFORMS ?= linux/amd64
 # the image is a copy of its large base image
 PUSH_OUTPUT ?= --tag $(IMAGE_REPO):$(VERSION) --push
 
-.PHONY: help check lint test docker image patch e2e patch-sync patch-build npm-locks build push
+.PHONY: help check lint test docker image patch e2e patch-sync release patch-build npm-locks build push
 
 check: ## everything below, as CI runs it; every step runs, the failed ones fail the target
 	@status=0; for target in lint test docker; do $(MAKE) --no-print-directory $$target || status=1; done; exit $$status
@@ -60,6 +60,9 @@ e2e: ## the device containers with a fake device: startup, health, video recordi
 
 patch-sync: ## the js files of the patch are the build of the patch diff (tests/patch_sync_test.sh)
 	tests/patch_sync_test.sh
+
+release: ## the pull request of a release into main: make release VERSION=<X.Y or X.Y.Z>
+	tests/release.sh "$(VERSION)"
 
 patch-build: ## rebuilds the js files of the patch from the patch diff (scripts/build-patch.sh)
 	scripts/build-patch.sh
